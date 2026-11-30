@@ -52,6 +52,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     private static final String STATUS_CD_REJECTED = "004";
 
     private static final int PAGE_SIZE = 15;
+    private static final int MAX_CONTENT_LENGTH = 8_000;
+    private static final int MAX_ANSWER_LENGTH = 3_000;
     /** 답변·댓글 최대 단계 (1 = 관리자 답변, 2 = 답글, 3 = 답글의 답글) */
     private static final int ANSR_MAX_DEPTH = 3;
     private static final String ANSR_HTML_PREFIX = "<!-- inq-answer:html -->";
@@ -297,6 +299,13 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         }
     }
 
+    private void validateTextLength(String content, boolean html, int maxLength, String message) {
+        String text = html ? Jsoup.parseBodyFragment(content).body().wholeText() : content;
+        if (text.codePointCount(0, text.length()) > maxLength) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
     private String answerExcelText(String content) {
         if (content != null && content.startsWith(ANSR_HTML_PREFIX)) {
             return stripHtml(content.substring(ANSR_HTML_PREFIX.length()));
@@ -338,6 +347,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (title.isEmpty() || content.isEmpty()) {
             throw new RuntimeException("제목과 내용은 필수입니다.");
         }
+        validateTextLength(content, HTML_TAG.matcher(content).find(), MAX_CONTENT_LENGTH,
+                "문의 본문은 최대 8,000자까지 입력할 수 있습니다.");
         if (!"Y".equals(vo.getSecretYn()) && !"N".equals(vo.getSecretYn())) {
             throw new RuntimeException("비밀글 여부를 확인해 주세요.");
         }
@@ -410,6 +421,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (content.isEmpty() || (richText && !IdeaServiceImpl.hasRichTextContent(content))) {
             throw new RuntimeException("내용은 필수입니다.");
         }
+        validateTextLength(content, richText, MAX_ANSWER_LENGTH,
+                "답변과 답글은 최대 3,000자까지 입력할 수 있습니다.");
         vo.setContent(richText ? ANSR_HTML_PREFIX + content : content);
 
         if (CommonUtil.isNotEmpty(vo.getAnsrId())) {

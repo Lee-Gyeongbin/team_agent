@@ -50,6 +50,7 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     /** 목록 페이지 크기 (화면과 동일) */
     public static final int PAGE_SIZE = 15;
     private static final int MAX_TEXT_LENGTH = 8_000;
+    private static final int MAX_COMMENT_LENGTH = 3_000;
     private static final int COMMENT_MAX_DEPTH = 3;
     private static final String COMMENT_HTML_PREFIX = "<!-- idea-comment:html -->";
     private static final Pattern HTML_TAG = Pattern.compile("<[/?]?[A-Za-z](?:[^<>\"']|\"[^\"]*\"|'[^']*')*+>");
@@ -122,7 +123,10 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         if (!hasRichTextContent(html)) {
             throw new IllegalArgumentException("댓글 내용을 입력해 주세요.");
         }
-        validateTextLength(html, "댓글");
+        String commentText = Jsoup.parseBodyFragment(html).body().wholeText();
+        if (commentText.codePointCount(0, commentText.length()) > MAX_COMMENT_LENGTH) {
+            throw new IllegalArgumentException("댓글과 답글은 최대 3,000자까지 입력할 수 있습니다.");
+        }
         comment.setContent(COMMENT_HTML_PREFIX + html);
         comment.setCreateId(SessionUtil.getUserId());
 
