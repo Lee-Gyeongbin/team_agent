@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kr.teamagent.common.CommonVO;
 import kr.teamagent.common.system.service.impl.CommonServiceImpl;
@@ -411,7 +412,34 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     /** 답변·댓글 등록/수정 — 관리자 답변(1단계)은 관리자 화면만, 답글은 작성자 본인 또는 관리자 화면 */
     @Transactional(rollbackFor = Exception.class)
     public void saveInqAnsr(InqVO.AnsrVO vo, boolean manage) throws Exception {
+        transactionTemplate.executeWithoutResult(status -> {
+            try {
+                saveInqAnsrWithNotifications(vo, manage);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+        });
+    }
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private BoardMentionService boardMentionService;
+
+    public List<Map<String, String>> selectMentionUsers(String inqId, boolean manage) throws Exception {
+        InqVO inquiry = requireInq(inqId);
+        if (isMasked(inquiry, manage, SessionUtil.getUserId())) {
+            return List.of();
+        }
+        return boardMentionService.selectRecipients(inquiry);
+    }
+
+    private void saveInqAnsrWithNotifications(InqVO.AnsrVO vo, boolean manage) throws Exception {
         String userId = SessionUtil.getUserId();
+        inqDAO.lockInqForAnswerSave(vo.getInqId());
         InqVO inq = requireInq(vo.getInqId());
         String content = CommonUtil.nullToBlank(vo.getContent()).trim();
         boolean richText = content.startsWith(ANSR_HTML_PREFIX);
@@ -424,11 +452,16 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         validateTextLength(content, richText, MAX_ANSWER_LENGTH,
                 "답변과 답글은 최대 3,000자까지 입력할 수 있습니다.");
         vo.setContent(richText ? ANSR_HTML_PREFIX + content : content);
+        String mentionText = richText ? BoardMentionService.htmlText(content) : content;
 
         if (CommonUtil.isNotEmpty(vo.getAnsrId())) {
             InqVO.AnsrVO row = requireAnsr(vo.getAnsrId(), vo.getInqId());
             requireAnsrEditable(row, inq, manage, userId);
+            String previous = CommonUtil.nullToBlank(row.getContent());
             requireOne(inqDAO.updateInqAnsr(vo), "답변 수정에 실패했습니다.");
+            String previousText = previous.startsWith(ANSR_HTML_PREFIX)
+                    ? BoardMentionService.htmlText(previous.substring(ANSR_HTML_PREFIX.length())) : previous;
+            boardMentionService.notifyNewMentions(mentionText, previousText, vo.getAnsrId(), inq);
             return;
         }
 
@@ -453,6 +486,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         vo.setAnsrId(keyGenerate.generateTableKey("IA", "TB_INQ_ANSR", "ANSR_ID"));
         requireOne(inqDAO.insertInqAnsr(vo), "답변 등록에 실패했습니다.");
 
+        boardMentionService.notifyNewMentions(mentionText, "", vo.getAnsrId(), inq);
         if (vo.getDepth() == 1) {
             changeStatusOnFirstAnswer(inq);
             sendNotify(NOTIFY_TY_USER, inq.getCrtrId(), "문의 답변", "관리자가 작성하신 문의에 답변을 남겼습니다.", inq.getInqId());

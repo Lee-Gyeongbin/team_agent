@@ -32,6 +32,7 @@ import kr.teamagent.idea.service.IdeaVO.IdeaCommentVO;
 import kr.teamagent.idea.service.IdeaVO.IdeaCodeVO;
 import kr.teamagent.common.util.service.FileVO;
 import kr.teamagent.idea.service.IdeaVO.IdeaFileVO;
+import kr.teamagent.inq.service.impl.BoardMentionService;
 
 /**
  * 아이디어 / 아이디어 관리 (TB_IDEA · TB_IDEA_LIKE · TB_IDEA_FILE)
@@ -64,6 +65,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
 
     @Autowired
     private IdeaDAO ideaDAO;
+
+    @Autowired
+    private BoardMentionService boardMentionService;
 
     @Autowired
     private KeyGenerate keyGenerate;
@@ -132,13 +136,18 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
 
         inTransaction(() -> {
             lockCommentIdea(comment);
+            List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
             if (!CommonUtil.isEmpty(comment.getCommentId())) {
+                String previousText = comments.stream()
+                        .filter(row -> comment.getCommentId().equals(row.getCommentId()))
+                        .map(row -> BoardMentionService.htmlText(row.getContent()))
+                        .findFirst().orElse("");
                 if (ideaDAO.updateComment(comment) == 0) {
                     throw new IllegalArgumentException("본인이 작성한 댓글만 수정할 수 있습니다.");
                 }
+                boardMentionService.notifyNewMentions(commentText, previousText, comment.getCommentId(), null);
                 return;
             }
-            List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
             if (CommonUtil.isEmpty(comment.getParentId())) {
                 comment.setParentId(null);
                 comment.setDepth(1);
@@ -156,6 +165,7 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
             comment.setSortOrd(lastSortOrder + 1);
             comment.setCommentId(UUID.randomUUID().toString());
             ideaDAO.insertComment(comment);
+            boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
         });
     }
 
