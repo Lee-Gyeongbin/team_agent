@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
@@ -54,6 +55,14 @@ public class BoardMentionService {
             notify.setRefId(commentId);
             commonService.insertNotify(notify);
         }
+    }
+
+    /** 멘션 선택 목록 — 알림 대상과 같되, 자기 자신은 멘션할 이유가 없으므로 뺀다 */
+    public java.util.List<java.util.Map<String, String>> selectMentionCandidates(InqVO inquiry) throws Exception {
+        String userId = SessionUtil.getUserId();
+        return selectRecipients(inquiry).stream()
+                .filter(user -> !userId.equals(user.get("createUserId")))
+                .collect(Collectors.toList());
     }
 
     public java.util.List<java.util.Map<String, String>> selectRecipients(InqVO inquiry) throws Exception {

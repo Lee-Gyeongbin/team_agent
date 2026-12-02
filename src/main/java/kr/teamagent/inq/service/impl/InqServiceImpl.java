@@ -434,7 +434,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (isMasked(inquiry, manage, SessionUtil.getUserId())) {
             return List.of();
         }
-        return boardMentionService.selectRecipients(inquiry);
+        return boardMentionService.selectMentionCandidates(inquiry);
     }
 
     private void saveInqAnsrWithNotifications(InqVO.AnsrVO vo, boolean manage) throws Exception {

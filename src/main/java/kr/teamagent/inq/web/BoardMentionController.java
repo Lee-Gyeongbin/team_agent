@@ -24,7 +24,7 @@ public class BoardMentionController {
     @GetMapping("/idea/mention/users.do")
     @RequirePermission(menu = "/idea", type = RequirePermission.Type.READ)
     public Map<String, List<Map<String, String>>> ideaUsers() throws Exception {
-        return Map.of("list", boardMentionService.selectRecipients(null));
+        return Map.of("list", boardMentionService.selectMentionCandidates(null));
     }
 
     @GetMapping("/inq/mention/users.do")
