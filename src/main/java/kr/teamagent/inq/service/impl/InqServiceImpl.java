@@ -403,7 +403,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (statusNm == null || STATUS_CD_WAITING.equals(vo.getStatusCd())) {
             throw new RuntimeException("처리상태를 확인해 주세요.");
         }
-        requireOne(inqDAO.updateInqStatus(vo), "처리상태 변경에 실패했습니다.");
+        requireOne(inqDAO.updateInqStatus(vo), "이미 처리상태가 저장되었거나 변경할 수 없는 문의입니다.");
         sendNotify(NOTIFY_TY_USER, inq.getCrtrId(), "처리상태 변경", "작성하신 문의의 처리상태가 '" + statusNm + "'(으)로 변경되었습니다.", inq.getInqId());
     }
 
@@ -603,6 +603,9 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if ("Y".equals(row.getAnswerYn())) {
             throw new RuntimeException("관리자 답변이 등록된 글은 수정·삭제할 수 없습니다.");
         }
+        if (!STATUS_CD_WAITING.equals(row.getStatusCd())) {
+            throw new RuntimeException("처리상태가 변경된 글은 수정·삭제할 수 없습니다.");
+        }
     }
 
     /** 사용자 화면은 본인 댓글(2단계 이상)만, 관리자 화면은 모든 답변·댓글을 수정·삭제할 수 있다 */
@@ -652,7 +655,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         InqVO update = new InqVO();
         update.setInqId(inq.getInqId());
         update.setStatusCd(STATUS_CD_DONE);
-        requireOne(inqDAO.updateInqStatus(update), "처리상태 변경에 실패했습니다.");
+        // 관리자가 이미 상태를 저장했다면 자동 변경을 건너뛴다.
+        inqDAO.updateInqStatus(update);
     }
 
     private void insertInqFiles(String inqId, List<InqVO.FileVO> files, String userId) throws Exception {

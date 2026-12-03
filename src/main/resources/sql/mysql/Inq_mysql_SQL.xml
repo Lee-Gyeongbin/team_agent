@@ -251,6 +251,7 @@
             , MODIFY_DT = NOW()
         WHERE INQ_ID = #{inqId}
             AND USE_YN = 'Y'
+            AND STATUS_CD = '003'
     </update>
 
     <update id="deleteInq" parameterType="kr.teamagent.inq.service.InqVO">
