@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 
 import kr.teamagent.common.CommonVO;
 import kr.teamagent.common.system.service.impl.CommonServiceImpl;
-import kr.teamagent.common.util.CommonUtil;
 import kr.teamagent.common.util.SessionUtil;
 import kr.teamagent.inq.service.InqVO;
 
@@ -40,9 +39,8 @@ public class BoardMentionService {
         }
 
         String senderId = SessionUtil.getUserId();
-        // 기존 공유 알림과 같이 "{보낸 사람}님이 ~" 형식으로 보낸다
-        String senderNm = CommonUtil.nullToBlank(SessionUtil.getUserVO() != null ? SessionUtil.getUserVO().getUserNm() : "");
-        String content = senderNm + "님이 " + (inquiry == null ? "아이디어" : "문의하기") + " 댓글에서 회원님을 멘션했습니다.";
+        // 보낸 사람은 알림 상단(SEND_USER_ID)에 표시되므로 내용에는 넣지 않는다
+        String content = "회원님을 " + (inquiry == null ? "아이디어" : "문의하기") + " 댓글에서 멘션했습니다.";
         for (var user : selectRecipients(inquiry)) {
             String userId = user.get("createUserId");
             String mention = "@" + user.get("userNm") + "(" + userId + ")";
