@@ -8,6 +8,15 @@
 
     <select id="selectBoardMentionRecipients" parameterType="map" resultType="map">
         SELECT U.USER_ID AS createUserId, U.USER_NM AS userNm
+            /* 문의하기 관리 조회 권한 여부 — 문의 멘션 알림 유형(IM/II) 판단용 */
+            , CASE WHEN EXISTS (
+                SELECT 1
+                FROM TB_USER_ROLE UR2
+                JOIN TB_ROLE_GRP G2 ON G2.ROLE_ID = UR2.ROLE_ID AND G2.USE_YN = 'Y'
+                JOIN TB_ROLE_MENU RM2 ON RM2.ROLE_ID = UR2.ROLE_ID AND RM2.READ_YN = 'Y'
+                JOIN TB_MENU M2 ON M2.MENU_ID = RM2.MENU_ID AND M2.USE_YN = 'Y' AND M2.SRC_PATH = '/inq-manage'
+                WHERE UR2.USER_ID = U.USER_ID
+              ) THEN 'Y' ELSE 'N' END AS manageYn
         FROM TB_USER U
         WHERE U.USE_YN = 'Y'
           AND EXISTS (

@@ -19,6 +19,10 @@ public class BoardMentionService {
     private static final Pattern MENTION = Pattern.compile(
             "(?<![^\\s])(?:@([^@()\\n]{1,40}?)\\(([A-Za-z0-9_.-]+)\\)|(@all)(?=\\s|$))",
             Pattern.UNICODE_CHARACTER_CLASS);
+    /** 알림 유형 공통코드(NF000001) */
+    private static final String NOTIFY_TY_IDEA = "IA";
+    private static final String NOTIFY_TY_INQ_USER = "II";
+    private static final String NOTIFY_TY_INQ_MANAGE = "IM";
 
     private final InqDAO inqDAO;
     private final CommonServiceImpl commonService;
@@ -51,7 +55,7 @@ public class BoardMentionService {
             CommonVO.NotifyVO notify = new CommonVO.NotifyVO();
             notify.setUserId(userId);
             notify.setSendUserId(senderId);
-            notify.setNotifyTyCd(inquiry == null ? "BI" : "BQ");
+            notify.setNotifyTyCd(notifyTyCd(inquiry, user));
             notify.setTitle("댓글 멘션");
             notify.setContent(content);
             notify.setRefId(commentId);
@@ -59,11 +63,23 @@ public class BoardMentionService {
         }
     }
 
-    /** 멘션 선택 목록 — 알림 대상과 같되, 자기 자신은 멘션할 이유가 없으므로 뺀다 */
+    /**
+     * 멘션 알림 유형 — 공통코드 NF000001의 IA(아이디어) / IM(문의하기 관리) / II(문의하기)만 쓴다.
+     * 문의 멘션은 받는 사람이 문의하기 관리 화면을 볼 수 있으면 IM, 아니면 II로 보내 상세보기가 열리는 화면으로 이동시킨다.
+     */
+    private static String notifyTyCd(InqVO inquiry, java.util.Map<String, String> recipient) {
+        if (inquiry == null) {
+            return NOTIFY_TY_IDEA;
+        }
+        return "Y".equals(recipient.get("manageYn")) ? NOTIFY_TY_INQ_MANAGE : NOTIFY_TY_INQ_USER;
+    }
+
+    /** 멘션 선택 목록 — 알림 대상과 같되, 자기 자신은 멘션할 이유가 없으므로 뺀다 (권한 정보는 내려주지 않는다) */
     public java.util.List<java.util.Map<String, String>> selectMentionCandidates(InqVO inquiry) throws Exception {
         String userId = SessionUtil.getUserId();
         return selectRecipients(inquiry).stream()
                 .filter(user -> !userId.equals(user.get("createUserId")))
+                .map(user -> java.util.Map.of("createUserId", user.get("createUserId"), "userNm", String.valueOf(user.getOrDefault("userNm", ""))))
                 .collect(Collectors.toList());
     }
 
