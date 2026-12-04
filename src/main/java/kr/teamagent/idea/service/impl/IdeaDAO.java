@@ -21,6 +21,10 @@ public class IdeaDAO extends EgovComAbstractDAO {
         return selectList("idea.selectComments", ideaId);
     }
 
+    public String selectMaxCommentId(String prefix) throws Exception {
+        return selectOne("idea.selectMaxCommentId", prefix);
+    }
+
     public int insertComment(IdeaCommentVO comment) throws Exception {
         return insert("idea.insertComment", comment);
     }

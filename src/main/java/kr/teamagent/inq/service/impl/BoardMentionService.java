@@ -20,7 +20,7 @@ public class BoardMentionService {
             "(?<![^\\s])(?:@([^@()\\n]{1,40}?)\\(([A-Za-z0-9_.-]+)\\)|(@all)(?=\\s|$))",
             Pattern.UNICODE_CHARACTER_CLASS);
     /** 알림 유형 공통코드(NF000001) */
-    private static final String NOTIFY_TY_IDEA = "IA";
+    private static final String NOTIFY_TY_IDEA = "ID";
     private static final String NOTIFY_TY_INQ_USER = "II";
     private static final String NOTIFY_TY_INQ_MANAGE = "IM";
 
@@ -64,7 +64,7 @@ public class BoardMentionService {
     }
 
     /**
-     * 멘션 알림 유형 — 공통코드 NF000001의 IA(아이디어) / IM(문의하기 관리) / II(문의하기)만 쓴다.
+     * 멘션 알림 유형 — 공통코드 NF000001의 ID(아이디어) / IM(문의하기 관리) / II(문의하기)만 쓴다.
      * 문의 멘션은 받는 사람이 문의하기 관리 화면을 볼 수 있으면 IM, 아니면 II로 보내 상세보기가 열리는 화면으로 이동시킨다.
      */
     private static String notifyTyCd(InqVO inquiry, java.util.Map<String, String> recipient) {

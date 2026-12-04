@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
@@ -53,6 +52,8 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     private static final int MAX_TEXT_LENGTH = 8_000;
     private static final int MAX_COMMENT_LENGTH = 3_000;
     private static final int COMMENT_MAX_DEPTH = 3;
+    /** 댓글 ID 접두사 (Idea Comment) — 예: IC000001 */
+    private static final String COMMENT_ID_PREFIX = "IC";
     private static final String COMMENT_HTML_PREFIX = "<!-- idea-comment:html -->";
     private static final Pattern HTML_TAG = Pattern.compile("<[/?]?[A-Za-z](?:[^<>\"']|\"[^\"]*\"|'[^']*')*+>");
 
@@ -163,7 +164,7 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
                     .mapToInt(IdeaCommentVO::getSortOrd)
                     .max().orElse(0);
             comment.setSortOrd(lastSortOrder + 1);
-            comment.setCommentId(UUID.randomUUID().toString());
+            comment.setCommentId(CommonUtil.generateTableKey(COMMENT_ID_PREFIX, ideaDAO.selectMaxCommentId(COMMENT_ID_PREFIX)));
             ideaDAO.insertComment(comment);
             boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
         });
