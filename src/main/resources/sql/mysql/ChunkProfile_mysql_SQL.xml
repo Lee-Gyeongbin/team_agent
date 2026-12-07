@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="chunkprofile">
+
+    <!--
+        문서 수는 파일 문서만 센다(URL_ID IS NULL) — 문서 저장소 파일 탭과 같은 기준.
+        URL 수집 문서는 프로파일 판정 대상이 아니며(1차는 PDF만), 구축 때 기본 프로파일로 청킹된다.
+    -->
+
+    <select id="selectChunkProfileSummary" resultType="kr.teamagent.chunkprofile.service.ChunkProfileVO$SummaryVO">
+        /* 프로파일 정책 요약 조회 chunkprofile.selectChunkProfileSummary */
+        SELECT
+            (SELECT COUNT(*) FROM TB_CHUNK_PROF WHERE USE_YN = 'Y') AS ACTIVE_PROF_CNT
+            , (SELECT COUNT(*) FROM TB_DOC_FILE
+                WHERE USE_YN = 'Y' AND URL_ID IS NULL AND CHUNK_PROF_ID IS NOT NULL) AS ASSIGNED_DOC_CNT
+            , (SELECT COUNT(*) FROM TB_DOC_FILE
+                WHERE USE_YN = 'Y' AND URL_ID IS NULL AND CHUNK_PROF_ID IS NULL) AS UNASSIGNED_DOC_CNT
+            , (SELECT COUNT(*) FROM TB_DOC_FILE
+                WHERE USE_YN = 'Y' AND URL_ID IS NULL AND PROF_ASSIGN_TP = 'MANUAL') AS MANUAL_DOC_CNT
+            , (SELECT COUNT(*) FROM TB_DS WHERE CHUNK_PROF_USE_YN = 'N') AS LEGACY_DS_CNT
+            , (SELECT DATE_FORMAT(MAX(MODIFY_DT), '%Y-%m-%d') FROM TB_CHUNK_PROF) AS LAST_MODIFY_DT
+            , (SELECT IFNULL(U.USER_NM, P.MODIFY_USER_ID)
+                 FROM TB_CHUNK_PROF P
+                 LEFT JOIN TB_USER U ON U.USER_ID = P.MODIFY_USER_ID
+                WHERE P.MODIFY_DT IS NOT NULL
+                ORDER BY P.MODIFY_DT DESC
+                LIMIT 1) AS LAST_MODIFY_USER_NM
+    </select>
+
+    <sql id="profColumns">
+        P.PROF_ID
+        , P.PROF_CD
+        , P.PROF_NM
+        , P.DESCRIPTION
+        , P.RULE_KEY
+        , P.RULE_DESC
+        , P.CHUNK_ALGO_CD
+        , CAST(P.CHUNK_OPT_JSON AS CHAR) AS CHUNK_OPT_JSON
+        , P.CHUNK_OPT_DESC
+        , P.CHUNK_SIZE
+        , P.CHUNK_MIN_SIZE
+        , P.CHUNK_OVERLAP
+        , P.REC_CHUNK_SIZE
+        , P.REC_CHUNK_MIN_SIZE
+        , P.REC_CHUNK_OVERLAP
+        , P.REC_BASIS_DESC
+        , P.DEFAULT_YN
+        , P.USE_YN
+        , P.SORT_ORD
+        , DATE_FORMAT(P.SIZE_MODIFY_DT, '%Y-%m-%d %H:%i') AS SIZE_MODIFY_DT
+        , DATE_FORMAT(P.REINDEX_REQ_DT, '%Y-%m-%d %H:%i') AS REINDEX_REQ_DT
+        , P.REINDEX_REQ_USER_ID
+        , CASE WHEN P.SIZE_MODIFY_DT IS NOT NULL
+                AND (P.REINDEX_REQ_DT IS NULL OR P.SIZE_MODIFY_DT > P.REINDEX_REQ_DT)
+               THEN 'Y' ELSE 'N' END AS REINDEX_NEEDED_YN
+        , DATE_FORMAT(P.MODIFY_DT, '%Y-%m-%d') AS MODIFY_DT
+        , P.MODIFY_USER_ID
+        , IFNULL(U.USER_NM, P.MODIFY_USER_ID) AS MODIFY_USER_NM
+        , IFNULL(CA.CODE_NM, P.CHUNK_ALGO_CD) AS CHUNK_ALGO_NM
+    </sql>
+
+    <select id="selectChunkProfileList" resultType="chunkProfileVO">
+        /* 프로파일 목록 조회 chunkprofile.selectChunkProfileList */
+        SELECT
+            <include refid="profColumns"/>
+            , IFNULL(DOC.DOC_CNT, 0) AS DOC_CNT
+        FROM TB_CHUNK_PROF P
+        LEFT JOIN TB_CODE CA
+            ON CA.CODE_GRP_ID = 'RG000002'
+           AND CA.CODE_ID = P.CHUNK_ALGO_CD
+        LEFT JOIN TB_USER U
+            ON U.USER_ID = P.MODIFY_USER_ID
+        LEFT JOIN (
+            SELECT CHUNK_PROF_ID, COUNT(*) AS DOC_CNT
+            FROM TB_DOC_FILE
+            WHERE USE_YN = 'Y'
+              AND URL_ID IS NULL
+              AND CHUNK_PROF_ID IS NOT NULL
+            GROUP BY CHUNK_PROF_ID
+        ) DOC
+            ON DOC.CHUNK_PROF_ID = P.PROF_ID
+        ORDER BY P.DEFAULT_YN ASC, P.SORT_ORD ASC
+    </select>
+
+    <select id="selectChunkProfile" parameterType="string" resultType="chunkProfileVO">
+        /* 프로파일 단건 조회 chunkprofile.selectChunkProfile */
+        SELECT
+            <include refid="profColumns"/>
+        FROM TB_CHUNK_PROF P
+        LEFT JOIN TB_CODE CA
+            ON CA.CODE_GRP_ID = 'RG000002'
+           AND CA.CODE_ID = P.CHUNK_ALGO_CD
+        LEFT JOIN TB_USER U
+            ON U.USER_ID = P.MODIFY_USER_ID
+        WHERE P.PROF_ID = #{profId}
+    </select>
+
+    <select id="selectDefaultChunkProfile" resultType="chunkProfileVO">
+        /* 기본(fallback) 프로파일 조회 chunkprofile.selectDefaultChunkProfile */
+        SELECT
+            <include refid="profColumns"/>
+        FROM TB_CHUNK_PROF P
+        LEFT JOIN TB_CODE CA
+            ON CA.CODE_GRP_ID = 'RG000002'
+           AND CA.CODE_ID = P.CHUNK_ALGO_CD
+        LEFT JOIN TB_USER U
+            ON U.USER_ID = P.MODIFY_USER_ID
+        WHERE P.DEFAULT_YN = 'Y'
+        ORDER BY P.PROF_ID
+        LIMIT 1
+    </select>
+
+    <update id="updateChunkSize" parameterType="chunkProfileVO">
+        /* 프로파일 청크 크기 수정 chunkprofile.updateChunkSize */
+        UPDATE TB_CHUNK_PROF
+        /* 크기가 실제로 바뀔 때만 SIZE_MODIFY_DT 를 갱신한다(재색인 필요 판정).
+           MySQL 은 SET 을 왼쪽부터 평가하므로 크기 컬럼보다 먼저 둬야 옛 값과 비교된다 */
+        SET SIZE_MODIFY_DT = CASE
+                WHEN CHUNK_SIZE <![CDATA[<>]]> #{chunkSize, jdbcType=INTEGER}
+                  OR CHUNK_MIN_SIZE <![CDATA[<>]]> #{chunkMinSize, jdbcType=INTEGER}
+                  OR CHUNK_OVERLAP <![CDATA[<>]]> #{chunkOverlap, jdbcType=INTEGER}
+                THEN NOW()
+                ELSE SIZE_MODIFY_DT
+            END
+            , CHUNK_SIZE = #{chunkSize, jdbcType=INTEGER}
+            , CHUNK_MIN_SIZE = #{chunkMinSize, jdbcType=INTEGER}
+            , CHUNK_OVERLAP = #{chunkOverlap, jdbcType=INTEGER}
+            , MODIFY_USER_ID = #{modifyUserId, jdbcType=VARCHAR}
+            , MODIFY_DT = NOW()
+        WHERE PROF_ID = #{profId}
+    </update>
+
+    <update id="updateUseYn" parameterType="chunkProfileVO">
+        /* 프로파일 사용 여부 수정 chunkprofile.updateUseYn — 기본 프로파일은 끌 수 없다 */
+        UPDATE TB_CHUNK_PROF
+        SET USE_YN = #{useYn, jdbcType=CHAR}
+            , MODIFY_USER_ID = #{modifyUserId, jdbcType=VARCHAR}
+            , MODIFY_DT = NOW()
+        WHERE PROF_ID = #{profId}
+          AND DEFAULT_YN = 'N'
+    </update>
+
+    <update id="updateChunkProfileOrder" parameterType="java.util.Map">
+        /* 프로파일 판정 순서 일괄 수정 chunkprofile.updateChunkProfileOrder — 기본 프로파일 제외 */
+        UPDATE TB_CHUNK_PROF
+        SET SORT_ORD = CASE PROF_ID
+            <foreach collection="list" item="item">
+                WHEN #{item.profId} THEN #{item.sortOrd}
+            </foreach>
+            END
+            , MODIFY_USER_ID = #{modifyUserId, jdbcType=VARCHAR}
+            , MODIFY_DT = NOW()
+        WHERE DEFAULT_YN = 'N'
+          AND PROF_ID IN
+            <foreach collection="list" item="item" open="(" separator="," close=")">
+                #{item.profId}
+            </foreach>
+    </update>
+
+    <!-- ── 재색인 ── -->
+
+    <!--
+        includeUnassigned: 기본 프로파일이 대상에 들어 있으면 Y.
+        아직 판정 안 된 문서(CHUNK_PROF_ID IS NULL)는 구축 때 기본 프로파일로 청킹되므로 함께 대상이 된다.
+        수동 배정(MANUAL)도 포함한다 — MANUAL 은 '재판정에서 제외'이지 '크기 변경에서 제외'가 아니다.
+    -->
+    <sql id="reindexDocCond">
+        (
+            F.CHUNK_PROF_ID IN
+            <foreach collection="profIdList" item="profId" open="(" separator="," close=")">
+                #{profId}
+            </foreach>
+            <if test="includeUnassigned == 'Y'.toString()">
+                OR F.CHUNK_PROF_ID IS NULL
+            </if>
+        )
+    </sql>
+
+    <select id="selectReindexTargetList" parameterType="java.util.Map" resultType="chunkProfileVO">
+        /* 프로파일별 재색인 대상 문서 수 chunkprofile.selectReindexTargetList */
+        SELECT
+            P.PROF_ID
+            , P.PROF_CD
+            , P.PROF_NM
+            , P.DEFAULT_YN
+            , (
+                SELECT COUNT(*)
+                FROM TB_DOC_FILE F
+                WHERE F.USE_YN = 'Y'
+                  AND F.URL_ID IS NULL
+                  AND (F.CHUNK_PROF_ID = P.PROF_ID
+                       OR (P.DEFAULT_YN = 'Y' AND F.CHUNK_PROF_ID IS NULL))
+            ) AS DOC_CNT
+        FROM TB_CHUNK_PROF P
+        WHERE P.PROF_ID IN
+            <foreach collection="profIdList" item="profId" open="(" separator="," close=")">
+                #{profId}
+            </foreach>
+        ORDER BY P.DEFAULT_YN ASC, P.SORT_ORD ASC
+    </select>
+
+    <select id="selectReindexDatasetList" parameterType="java.util.Map"
+            resultType="kr.teamagent.chunkprofile.service.ChunkProfileVO$ReindexDatasetVO">
+        /* 재색인 대상 데이터셋 chunkprofile.selectReindexDatasetList
+           프로파일 방식('Y') 데이터셋만 — 'N' 데이터셋은 데이터셋 자체 청킹 설정을 쓰므로 영향이 없다 */
+        SELECT
+            DS.DATASET_ID
+            , DS.DS_NM
+            , COUNT(DISTINCT F.DOC_FILE_ID) AS TARGET_DOC_CNT
+        FROM TB_DS DS
+        JOIN TB_DS_DOC DD
+            ON DD.DATASET_ID = DS.DATASET_ID
+        JOIN TB_DOC_FILE F
+            ON F.DOC_FILE_ID = DD.DOC_FILE_ID
+           AND F.USE_YN = 'Y'
+        WHERE DS.USE_YN = 'Y'
+          AND DS.CHUNK_PROF_USE_YN = 'Y'
+          AND <include refid="reindexDocCond"/>
+        GROUP BY DS.DATASET_ID, DS.DS_NM
+        ORDER BY DS.DATASET_ID
+    </select>
+
+    <select id="selectDocCount" resultType="java.util.HashMap">
+        /* 전체·수동 배정 문서 수 chunkprofile.selectDocCount */
+        SELECT
+            COUNT(*) AS totalDocCnt
+            , IFNULL(SUM(CASE WHEN PROF_ASSIGN_TP = 'MANUAL' THEN 1 ELSE 0 END), 0) AS manualDocCnt
+        FROM TB_DOC_FILE
+        WHERE USE_YN = 'Y'
+          AND URL_ID IS NULL
+    </select>
+
+    <update id="updateReindexRequest" parameterType="chunkProfileVO">
+        /* 재색인 요청 기록 chunkprofile.updateReindexRequest */
+        UPDATE TB_CHUNK_PROF
+        SET REINDEX_REQ_DT = NOW()
+            , REINDEX_REQ_USER_ID = #{reindexReqUserId, jdbcType=VARCHAR}
+        WHERE PROF_ID IN
+            <foreach collection="profIdList" item="profId" open="(" separator="," close=")">
+                #{profId}
+            </foreach>
+    </update>
+
+    <!-- ── 문서별 프로파일 ── -->
+
+    <select id="selectDocMetric" parameterType="string"
+            resultType="kr.teamagent.chunkprofile.service.ChunkProfileVO$DocMetricVO">
+        /* 문서 배정 근거 조회 chunkprofile.selectDocMetric */
+        SELECT
+            F.DOC_FILE_ID
+            , F.FILE_NAME
+            , F.FILE_TYPE
+            , F.CHUNK_PROF_ID
+            , P.PROF_CD
+            , P.PROF_NM
+            , F.PROF_ASSIGN_TP
+            , DATE_FORMAT(F.PROF_ASSIGN_DT, '%Y-%m-%d %H:%i') AS PROF_ASSIGN_DT
+            , IFNULL(U.USER_NM, F.PROF_ASSIGN_USER_ID) AS PROF_ASSIGN_USER_NM
+            , F.PROF_ASSIGN_RSN
+            , M.PROFILE_CD AS AUTO_PROF_CD
+            , M.RULE_KEY
+            , M.PROFILER_VER
+            , M.PAGES
+            , M.SCANNED_PAGES
+            , M.TABLE_AREA_PCT
+            , M.MATH_PER_1KW
+            , M.IMG_AREA_PCT
+            , M.SHALL_PER_1KW
+            , M.HANGUL_PCT
+            , M.MEASURE_ERR
+            , DATE_FORMAT(IFNULL(M.MODIFY_DT, M.CREATE_DT), '%Y-%m-%d %H:%i') AS MEASURE_DT
+        FROM TB_DOC_FILE F
+        LEFT JOIN TB_CHUNK_PROF P
+            ON P.PROF_ID = F.CHUNK_PROF_ID
+        LEFT JOIN TB_DOC_STRUCT_METRIC M
+            ON M.DOC_FILE_ID = F.DOC_FILE_ID
+        LEFT JOIN TB_USER U
+            ON U.USER_ID = F.PROF_ASSIGN_USER_ID
+        WHERE F.DOC_FILE_ID = #{docFileId}
+          AND F.USE_YN = 'Y'
+    </select>
+
+    <select id="selectDocProfId" parameterType="string" resultType="string">
+        /* 문서의 현재 프로파일 chunkprofile.selectDocProfId */
+        SELECT CHUNK_PROF_ID FROM TB_DOC_FILE WHERE DOC_FILE_ID = #{docFileId}
+    </select>
+
+    <select id="selectDocProfDatasetIdList" parameterType="string" resultType="string">
+        /* 문서가 들어 있는 프로파일 방식 데이터셋 chunkprofile.selectDocProfDatasetIdList
+           배정이 바뀌면 이 데이터셋들에서 그 문서를 다시 구축해야 한다 */
+        SELECT DISTINCT DD.DATASET_ID
+        FROM TB_DS_DOC DD
+        JOIN TB_DS DS
+            ON DS.DATASET_ID = DD.DATASET_ID
+        WHERE DD.DOC_FILE_ID = #{docFileId}
+          AND DS.USE_YN = 'Y'
+          AND DS.CHUNK_PROF_USE_YN = 'Y'
+        ORDER BY DD.DATASET_ID
+    </select>
+
+    <update id="updateDocProfManual" parameterType="chunkProfileVO">
+        /* 문서 프로파일 수동 배정 chunkprofile.updateDocProfManual */
+        UPDATE TB_DOC_FILE
+        SET CHUNK_PROF_ID = #{profId}
+            , PROF_ASSIGN_TP = 'MANUAL'
+            , PROF_ASSIGN_USER_ID = #{modifyUserId, jdbcType=VARCHAR}
+            , PROF_ASSIGN_DT = NOW()
+            , PROF_ASSIGN_RSN = #{assignRsn, jdbcType=VARCHAR}
+        WHERE DOC_FILE_ID = #{docFileId}
+          AND USE_YN = 'Y'
+    </update>
+
+    <update id="updateDocProfAuto" parameterType="chunkProfileVO">
+        /* 문서 프로파일 자동 판정으로 되돌리기 chunkprofile.updateDocProfAuto
+           프로파일러가 남긴 판정(TB_DOC_STRUCT_METRIC.PROFILE_CD)을 쓴다 — 다시 측정하지 않는다.
+           측정 기록이 없으면 NULL(아직 판정 안 됨)로 돌린다. 기본 프로파일로 채우면 '판정했다'로 오인된다 */
+        UPDATE TB_DOC_FILE F
+        SET F.CHUNK_PROF_ID = (
+                SELECT P.PROF_ID
+                FROM TB_DOC_STRUCT_METRIC M
+                JOIN TB_CHUNK_PROF P ON P.PROF_CD = M.PROFILE_CD
+                WHERE M.DOC_FILE_ID = F.DOC_FILE_ID
+                LIMIT 1
+            )
+            , F.PROF_ASSIGN_TP = 'AUTO'
+            , F.PROF_ASSIGN_USER_ID = #{modifyUserId, jdbcType=VARCHAR}
+            , F.PROF_ASSIGN_DT = NOW()
+            , F.PROF_ASSIGN_RSN = NULL
+        WHERE F.DOC_FILE_ID = #{docFileId}
+          AND F.USE_YN = 'Y'
+    </update>
+
+    <!-- ── 데이터셋 모달: 선택한 문서의 프로파일 분포 ── -->
+
+    <select id="selectDocProfDist" parameterType="java.util.Map" resultType="chunkProfileVO">
+        /* 선택 문서의 프로파일 분포 chunkprofile.selectDocProfDist
+           PROF_ID 가 NULL 인 행 = 아직 판정 안 된 문서 수 (구축 때 기본 프로파일로 청킹) */
+        SELECT
+            P.PROF_ID
+            , P.PROF_CD
+            , P.PROF_NM
+            , P.CHUNK_SIZE
+            , P.CHUNK_OVERLAP
+            , COUNT(*) AS DOC_CNT
+        FROM TB_DOC_FILE F
+        LEFT JOIN TB_CHUNK_PROF P
+            ON P.PROF_ID = F.CHUNK_PROF_ID
+        WHERE F.USE_YN = 'Y'
+          AND F.DOC_FILE_ID IN
+            <foreach collection="docFileIdList" item="docFileId" open="(" separator="," close=")">
+                #{docFileId}
+            </foreach>
+        GROUP BY P.PROF_ID, P.PROF_CD, P.PROF_NM, P.CHUNK_SIZE, P.CHUNK_OVERLAP, P.SORT_ORD, P.DEFAULT_YN
+        ORDER BY P.PROF_ID IS NULL, P.DEFAULT_YN, P.SORT_ORD
+    </select>
+
+    <select id="selectUnassignedDocList" parameterType="int"
+            resultType="kr.teamagent.chunkprofile.service.ChunkProfileVO$DocJudgeVO">
+        /* 미배정 문서 (판정 실행 대상) chunkprofile.selectUnassignedDocList
+           파일만(URL 수집 문서 제외), 수동 배정은 판정에서 보호하므로 AUTO 만 */
+        SELECT
+            DOC_FILE_ID
+            , FILE_NAME
+            , FILE_TYPE
+        FROM TB_DOC_FILE
+        WHERE USE_YN = 'Y'
+          AND URL_ID IS NULL
+          AND CHUNK_PROF_ID IS NULL
+          AND PROF_ASSIGN_TP = 'AUTO'
+        ORDER BY DOC_FILE_ID
+        LIMIT #{limit}
+    </select>
+
+</mapper>

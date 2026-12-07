@@ -84,6 +84,20 @@ public class DatasetController extends BaseController {
     }
 
     /**
+     * 선택한 문서의 청킹 프로파일 분포 API (데이터셋 모달 안내용)
+     * @param datasetVO docFileIdList [{ docFileId }]
+     * @return { dataList: [{ profId, profCd, profNm, chunkSize, chunkOverlap, docCnt }] } — profId 가 null 인 행 = 아직 판정 안 된 문서
+     * @throws Exception
+     */
+    @RequestMapping(value = "/selectDocProfDist.do", method = RequestMethod.POST)
+    @ResponseBody
+    public ModelAndView selectDocProfDist(@RequestBody DatasetVO datasetVO) throws Exception {
+        HashMap<String, Object> resultMap = new HashMap<>();
+        resultMap.put("dataList", docDatasetService.selectDocProfDist(datasetVO));
+        return new ModelAndView("jsonView", resultMap);
+    }
+
+    /**
      * 데이터셋 등록/수정 API
      * @param datasetVO 데이터셋 정보
      * @return { data: DatasetVO }
