@@ -71,6 +71,19 @@ public class RepositoryVO {
     /** 연결 데이터셋명 */
     private String dsNm;
 
+    /** 청킹 프로파일 배정 (TB_DOC_FILE.CHUNK_PROF_ID). null = 아직 판정 안 됨 */
+    private String chunkProfId;
+    /** 배정 프로파일 문자 (T/F/D/S/N) */
+    private String profCd;
+    /** 배정 프로파일명 */
+    private String profNm;
+    /** 배정 방식 AUTO / MANUAL */
+    private String profAssignTp;
+    /** 측정 실패·미지원 형식 사유 (TB_DOC_STRUCT_METRIC.MEASURE_ERR) */
+    private String profMeasureErr;
+    /** 조회 조건 — 프로파일 ID. 'UNASSIGNED' = 아직 판정 안 된 문서, 'MANUAL' = 수동 배정 문서 */
+    private String searchChunkProfId;
+
     /** TB_CNT_URL */
     /** URL ID */
     private String urlId;
