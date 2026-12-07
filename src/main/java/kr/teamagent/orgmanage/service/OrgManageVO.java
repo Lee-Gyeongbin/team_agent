@@ -33,6 +33,8 @@ public class OrgManageVO extends CommonVO {
     private String profileImgUrl;
     private String acctStatusCd;
     private String acctStatusDesc;
+    /** 사용자 이름·아이디 검색어 (orgManage.selectOrgUserList) */
+    private String nameKeyword;
 
     /** 동일 부모 내 정렬 일괄 반영용 (orgManage.updateSiblingSortOrderBatch) */
     private List<OrgSortOrderItem> items;
