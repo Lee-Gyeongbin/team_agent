@@ -59,7 +59,7 @@
             , IF(EXISTS (SELECT 1 FROM TB_INQ_ANSR R WHERE R.INQ_ID = A.INQ_ID AND R.DEPTH = 1 AND R.USE_YN = 'Y'), 'Y', 'N') AS ANSWER_YN
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.USE_YN = 'Y'
@@ -133,7 +133,7 @@
             , DATE_FORMAT(A.CREATE_DT, '%Y-%m-%d') AS CREATE_DT
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.USE_YN = 'Y'
@@ -202,7 +202,7 @@
             , IF(EXISTS (SELECT 1 FROM TB_INQ_ANSR R WHERE R.INQ_ID = A.INQ_ID AND R.DEPTH = 1 AND R.USE_YN = 'Y'), 'Y', 'N') AS ANSWER_YN
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.INQ_ID = #{inqId}
@@ -253,14 +253,15 @@
     </update>
 
     <update id="updateInqStatus" parameterType="kr.teamagent.inq.service.InqVO">
-        /* 문의사항 처리상태 변경 inq.updateInqStatus */
+        /* 문의사항 처리상태 변경 inq.updateInqStatus — 문의(003)·접수(002)·답변완료(001)인 글을 다른 상태로 바꿀 때만 */
         UPDATE TB_INQ
         SET
             STATUS_CD = #{statusCd}
             , MODIFY_DT = NOW()
         WHERE INQ_ID = #{inqId}
             AND USE_YN = 'Y'
-            AND STATUS_CD = '003'
+            AND STATUS_CD IN ('003', '002', '001')
+            AND STATUS_CD &lt;&gt; #{statusCd}
     </update>
 
     <update id="deleteInq" parameterType="kr.teamagent.inq.service.InqVO">

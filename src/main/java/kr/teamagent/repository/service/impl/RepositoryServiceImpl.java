@@ -41,6 +41,8 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
 
     private static final Logger logger = LoggerFactory.getLogger(RepositoryServiceImpl.class);
     private static final ExecutorService SCRAPING_EXECUTOR = Executors.newFixedThreadPool(2);
+    /** AI 서버 파일 동기화(/pre_processing/download) 읽기 타임아웃 — 문서 구조 판정까지 끝난 뒤 응답한다(문서당 1~3초) */
+    private static final int FILE_SYNC_READ_TIMEOUT_SEC = 180;
 
     @Autowired
     private ApiCallLogServiceImpl apiCallLogService;
@@ -792,7 +794,9 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
      */
     private Map<String, Object> sendDocumentFileIdsToAiServer(String apiUrl, List<String> docFileIdList, List<String> deleteFileIds) {
         Map<String, Object> resultMap = new HashMap<>();
-        OkHttpClient client = new OkHttpClient();
+        OkHttpClient client = new OkHttpClient.Builder()
+                .readTimeout(FILE_SYNC_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .build();
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("doc_file_id", docFileIdList);
