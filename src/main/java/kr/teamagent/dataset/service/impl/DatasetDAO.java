@@ -44,6 +44,16 @@ public class DatasetDAO extends EgovComAbstractDAO {
     }
 
     /**
+     * 청킹 프로파일 방식으로 전환 (전체 재구축 init 시). 이미 'Y'면 0건
+     * @param datasetVO datasetId
+     * @return 전환된 건수
+     * @throws Exception
+     */
+    public int convertDatasetToChunkProfile(DatasetVO datasetVO) throws Exception {
+        return update("dataset.convertDatasetToChunkProfile", datasetVO);
+    }
+
+    /**
      * 데이터셋 단건 조회
      * @param searchVO
      * @return

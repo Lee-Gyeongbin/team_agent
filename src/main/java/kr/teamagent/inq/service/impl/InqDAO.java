@@ -11,6 +11,18 @@ import kr.teamagent.inq.service.InqVO;
 @Repository
 public class InqDAO extends EgovComAbstractDAO {
 
+    public void lockInqForAnswerSave(String inqId) throws Exception {
+        selectOne("inq.lockInqForAnswerSave", inqId);
+    }
+
+    public List<Map<String, String>> selectBoardMentionRecipients(String menuPath, String inquiryOwnerId, boolean publicInquiry) throws Exception {
+        Map<String, Object> filters = new java.util.HashMap<>();
+        filters.put("menuPath", menuPath);
+        filters.put("inquiryOwnerId", inquiryOwnerId);
+        filters.put("publicInquiry", publicInquiry);
+        return selectList("inq.selectBoardMentionRecipients", filters);
+    }
+
     /** 문의사항 목록 조회 — inq.selectInqList */
     public List<InqVO> selectInqList(InqVO searchVO) throws Exception {
         return selectList("inq.selectInqList", searchVO);

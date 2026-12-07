@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
@@ -32,6 +31,7 @@ import kr.teamagent.idea.service.IdeaVO.IdeaCommentVO;
 import kr.teamagent.idea.service.IdeaVO.IdeaCodeVO;
 import kr.teamagent.common.util.service.FileVO;
 import kr.teamagent.idea.service.IdeaVO.IdeaFileVO;
+import kr.teamagent.inq.service.impl.BoardMentionService;
 
 /**
  * 아이디어 / 아이디어 관리 (TB_IDEA · TB_IDEA_LIKE · TB_IDEA_FILE)
@@ -50,7 +50,10 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     /** 목록 페이지 크기 (화면과 동일) */
     public static final int PAGE_SIZE = 15;
     private static final int MAX_TEXT_LENGTH = 8_000;
+    private static final int MAX_COMMENT_LENGTH = 3_000;
     private static final int COMMENT_MAX_DEPTH = 3;
+    /** 댓글 ID 접두사 (Idea Comment) — 예: IC000001 */
+    private static final String COMMENT_ID_PREFIX = "IC";
     private static final String COMMENT_HTML_PREFIX = "<!-- idea-comment:html -->";
     private static final Pattern HTML_TAG = Pattern.compile("<[/?]?[A-Za-z](?:[^<>\"']|\"[^\"]*\"|'[^']*')*+>");
 
@@ -63,6 +66,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
 
     @Autowired
     private IdeaDAO ideaDAO;
+
+    @Autowired
+    private BoardMentionService boardMentionService;
 
     @Autowired
     private KeyGenerate keyGenerate;
@@ -122,19 +128,27 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         if (!hasRichTextContent(html)) {
             throw new IllegalArgumentException("댓글 내용을 입력해 주세요.");
         }
-        validateTextLength(html, "댓글");
+        String commentText = Jsoup.parseBodyFragment(html).body().wholeText();
+        if (commentText.codePointCount(0, commentText.length()) > MAX_COMMENT_LENGTH) {
+            throw new IllegalArgumentException("댓글과 답글은 최대 3,000자까지 입력할 수 있습니다.");
+        }
         comment.setContent(COMMENT_HTML_PREFIX + html);
         comment.setCreateId(SessionUtil.getUserId());
 
         inTransaction(() -> {
             lockCommentIdea(comment);
+            List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
             if (!CommonUtil.isEmpty(comment.getCommentId())) {
+                String previousText = comments.stream()
+                        .filter(row -> comment.getCommentId().equals(row.getCommentId()))
+                        .map(row -> BoardMentionService.htmlText(row.getContent()))
+                        .findFirst().orElse("");
                 if (ideaDAO.updateComment(comment) == 0) {
                     throw new IllegalArgumentException("본인이 작성한 댓글만 수정할 수 있습니다.");
                 }
+                boardMentionService.notifyNewMentions(commentText, previousText, comment.getCommentId(), null);
                 return;
             }
-            List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
             if (CommonUtil.isEmpty(comment.getParentId())) {
                 comment.setParentId(null);
                 comment.setDepth(1);
@@ -150,8 +164,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
                     .mapToInt(IdeaCommentVO::getSortOrd)
                     .max().orElse(0);
             comment.setSortOrd(lastSortOrder + 1);
-            comment.setCommentId(UUID.randomUUID().toString());
+            comment.setCommentId(CommonUtil.generateTableKey(COMMENT_ID_PREFIX, ideaDAO.selectMaxCommentId(COMMENT_ID_PREFIX)));
             ideaDAO.insertComment(comment);
+            boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
         });
     }
 

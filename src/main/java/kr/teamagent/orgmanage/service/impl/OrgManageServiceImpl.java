@@ -101,7 +101,24 @@ public class OrgManageServiceImpl extends EgovAbstractServiceImpl {
      * @throws Exception
      */
     public List<OrgManageVO> selectUserList(String orgId) throws Exception {
-        List<OrgManageVO> userList = orgManageDAO.selectUserList(orgId);
+        return applyProfileImgUrl(orgManageDAO.selectUserList(orgId));
+    }
+
+    /**
+     * 조직(하위 조직 포함) 사용자 목록 조회 — 공통 사용자 선택(OrgUserPicker)용, 사용 중인 사용자만.
+     * 검색어가 있으면 조직과 무관하게 전체 사용자에서 이름·아이디로 찾는다.
+     * @param orgId 조직 ID
+     * @param nameKeyword 이름·아이디 검색어
+     * @return list
+     * @throws Exception
+     */
+    public List<OrgManageVO> selectOrgUserList(String orgId, String nameKeyword) throws Exception {
+        String keyword = CommonUtil.nullToBlank(nameKeyword).trim();
+        return applyProfileImgUrl(orgManageDAO.selectOrgUserList(keyword.isEmpty() ? orgId : null, keyword));
+    }
+
+    /** 프로필 이미지 경로 → 조회용 presigned URL (없거나 실패하면 "") */
+    private List<OrgManageVO> applyProfileImgUrl(List<OrgManageVO> userList) {
         for (OrgManageVO user : userList) {
             String profileImgPath = user.getProfileImgPath();
             if (CommonUtil.isEmpty(profileImgPath)) {

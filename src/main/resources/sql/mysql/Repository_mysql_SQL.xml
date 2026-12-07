@@ -50,6 +50,13 @@
                 OR A.DOC_DESC LIKE CONCAT('%', #{findContent}, '%')
             )
         </if>
+        <if test="searchChunkProfId != null and searchChunkProfId != ''">
+            <choose>
+                <when test="searchChunkProfId == 'UNASSIGNED'">AND A.CHUNK_PROF_ID IS NULL</when>
+                <when test="searchChunkProfId == 'MANUAL'">AND A.PROF_ASSIGN_TP = 'MANUAL'</when>
+                <otherwise>AND A.CHUNK_PROF_ID = #{searchChunkProfId}</otherwise>
+            </choose>
+        </if>
     </select>
 
     <select id="selectDocFileLibraryList" parameterType="repositoryVO" resultType="repositoryVO">
@@ -100,7 +107,14 @@
                     1 = 1
                     AND B.DOC_FILE_ID = A.DOC_FILE_ID
             ) AS DS_NM
+            , A.CHUNK_PROF_ID
+            , CP.PROF_CD
+            , CP.PROF_NM
+            , A.PROF_ASSIGN_TP
+            , SM.MEASURE_ERR AS PROF_MEASURE_ERR
         FROM TB_DOC_FILE A
+        LEFT JOIN TB_CHUNK_PROF CP ON CP.PROF_ID = A.CHUNK_PROF_ID
+        LEFT JOIN TB_DOC_STRUCT_METRIC SM ON SM.DOC_FILE_ID = A.DOC_FILE_ID
         WHERE A.USE_YN = #{useYn, jdbcType=CHAR}
         <choose>
             <when test="urlIdNotNull != null and urlIdNotNull == true">AND A.URL_ID IS NOT NULL</when>
@@ -114,6 +128,13 @@
                 A.FILE_NAME LIKE CONCAT('%', #{findContent}, '%')
                 OR A.DOC_DESC LIKE CONCAT('%', #{findContent}, '%')
             )
+        </if>
+        <if test="searchChunkProfId != null and searchChunkProfId != ''">
+            <choose>
+                <when test="searchChunkProfId == 'UNASSIGNED'">AND A.CHUNK_PROF_ID IS NULL</when>
+                <when test="searchChunkProfId == 'MANUAL'">AND A.PROF_ASSIGN_TP = 'MANUAL'</when>
+                <otherwise>AND A.CHUNK_PROF_ID = #{searchChunkProfId}</otherwise>
+            </choose>
         </if>
         ORDER BY A.DOC_FILE_ID DESC
         <if test="startIndex != null and pageSize != null">

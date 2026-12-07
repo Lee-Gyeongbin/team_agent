@@ -57,6 +57,21 @@ public class OrgManageController extends BaseController {
     }
 
     /**
+     * 조직(하위 조직 포함) 사용자 목록 조회 — 공통 사용자 선택(회의 참석자 등)용.
+     * 메뉴 권한 없이 로그인 사용자 누구나 호출한다 (권한관리 /rolemanage/selectOrgUserList.do 와 같은 쿼리).
+     * @param orgManageVO orgId, nameKeyword (있으면 전체 검색)
+     * @return jsonView (list)
+     * @throws Exception
+     */
+    @RequestMapping(value = "/selectOrgUserList.do", method = RequestMethod.POST)
+    @ResponseBody
+    public ModelAndView selectOrgUserList(@RequestBody OrgManageVO orgManageVO) throws Exception {
+        HashMap<String, Object> resultMap = new HashMap<>();
+        resultMap.put("list", orgManageService.selectOrgUserList(orgManageVO.getOrgId(), orgManageVO.getNameKeyword()));
+        return new ModelAndView("jsonView", resultMap);
+    }
+
+    /**
      * 조직 등록
      * @param orgManageVO
      * @return jsonView (successYn, returnMsg, data: 영향받은 행 수)

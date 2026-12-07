@@ -116,7 +116,9 @@ public class IdeaController extends BaseController<Object> {
     public ModelAndView saveComment(@RequestBody IdeaCommentVO comment) {
         try {
             ideaService.saveComment(comment);
-            return makeSuccessJsonData();
+            HashMap<String, Object> result = new HashMap<>();
+            result.put("commentId", comment.getCommentId());
+            return makeSuccessJsonData(result);
         } catch (IllegalArgumentException e) {
             return makeFailJsonData(e.getMessage());
         }

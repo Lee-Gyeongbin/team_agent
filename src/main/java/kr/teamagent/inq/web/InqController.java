@@ -107,7 +107,9 @@ public class InqController extends BaseController<Object> {
     public Map<String, Object> saveAnsr(@RequestBody InqVO.AnsrVO dataVO) {
         try {
             inqService.saveInqAnsr(dataVO, false);
-            return okResult();
+            Map<String, Object> result = okResult();
+            result.put("ansrId", dataVO.getAnsrId());
+            return result;
         } catch (Exception e) {
             log.error("[INQ] saveAnsr 실패: {}", e.getMessage(), e);
             return failResult(e);
@@ -260,7 +262,9 @@ public class InqController extends BaseController<Object> {
     public Map<String, Object> manageSaveAnsr(@RequestBody InqVO.AnsrVO dataVO) {
         try {
             inqService.saveInqAnsr(dataVO, true);
-            return okResult();
+            Map<String, Object> result = okResult();
+            result.put("ansrId", dataVO.getAnsrId());
+            return result;
         } catch (Exception e) {
             log.error("[INQ] manageSaveAnsr 실패: {}", e.getMessage(), e);
             return failResult(e);

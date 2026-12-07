@@ -17,6 +17,11 @@
         ORDER BY C.SORT_ORD, C.CREATE_DT, C.ANSR_ID
     </select>
 
+    <!-- 댓글 ID 채번 — 예전 UUID 댓글이 MAX에 섞이지 않도록 접두사로 시작하는 ID만 본다 -->
+    <select id="selectMaxCommentId" parameterType="string" resultType="string">
+        SELECT MAX(ANSR_ID) FROM tb_idea_ansr WHERE ANSR_ID LIKE CONCAT(#{prefix}, '%')
+    </select>
+
     <insert id="insertComment">
         INSERT INTO tb_idea_ansr (ANSR_ID, IDEA_ID, UP_ANSR_ID, CONTENT, ANSR_USER_ID, DEPTH, SORT_ORD, CREATE_ID)
         VALUES (#{commentId}, #{ideaId}, #{parentId,jdbcType=VARCHAR}, #{content}, #{createId}, #{depth}, #{sortOrd}, #{createId})
