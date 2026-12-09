@@ -64,6 +64,31 @@ public class BoardMentionService {
     }
 
     /**
+     * 아이디어 답글 알림 — 상위 댓글 작성자에게 보낸다.
+     * 본인 댓글에 단 답글이거나, 같은 답글에서 이미 멘션(@all 포함)으로 알림을 받는 경우에는 보내지 않는다.
+     */
+    public void notifyIdeaReply(String text, String parentAuthorId, String commentId) throws Exception {
+        String senderId = SessionUtil.getUserId();
+        if (parentAuthorId == null || parentAuthorId.isEmpty() || parentAuthorId.equals(senderId)) {
+            return;
+        }
+        Set<String> mentions = findMentions(text);
+        boolean mentioned = mentions.contains("@all")
+                || mentions.stream().anyMatch(mention -> mention.endsWith("(" + parentAuthorId + ")"));
+        if (mentioned) {
+            return;
+        }
+        CommonVO.NotifyVO notify = new CommonVO.NotifyVO();
+        notify.setUserId(parentAuthorId);
+        notify.setSendUserId(senderId);
+        notify.setNotifyTyCd(NOTIFY_TY_IDEA);
+        notify.setTitle("댓글 답글");
+        notify.setContent("회원님의 아이디어 댓글에 답글을 남겼습니다.");
+        notify.setRefId(commentId);
+        commonService.insertNotify(notify);
+    }
+
+    /**
      * 멘션 알림 유형 — 공통코드 NF000001의 ID(아이디어) / IM(문의하기 관리) / II(문의하기)만 쓴다.
      * 문의 멘션은 받는 사람이 문의하기 관리 화면을 볼 수 있으면 IM, 아니면 II로 보내 상세보기가 열리는 화면으로 이동시킨다.
      */

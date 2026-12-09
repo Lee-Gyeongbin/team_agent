@@ -63,6 +63,8 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     public static final String CODE_GRP_TYPE = "ID000002";
     private static final String TYPE_CD_AGENT = "001";
     private static final String STATUS_CD_DEFAULT = "001";
+    /** 아이디어 관리자 역할 — 권한그룹 "관리자"(TB_ROLE_GRP). 이 역할이면 남의 글도 삭제할 수 있다 */
+    private static final String ROLE_ID_ADMIN = "RI000001";
 
     @Autowired
     private IdeaDAO ideaDAO;
@@ -105,11 +107,14 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         // 스토리지 경로는 화면에 내려주지 않음 (미리보기는 filePreview.do로)
         fileList.forEach((file) -> file.setFilePath(null));
         detail.setFileList(fileList);
+        detail.setAdminYn(isIdeaAdmin(searchVO.getUserId()) ? "Y" : "N");
         return detail;
     }
 
     public List<IdeaCommentVO> selectComments(String ideaId) throws Exception {
         List<IdeaCommentVO> comments = ideaDAO.selectComments(ideaId);
+        // 같은 작성자의 댓글이 여러 개면 presigned URL은 한 번만 만든다
+        Map<String, String> profileUrlByPath = new HashMap<>();
         for (IdeaCommentVO comment : comments) {
             String content = comment.getContent();
             if (content.startsWith(COMMENT_HTML_PREFIX)) {
@@ -117,11 +122,35 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
             } else {
                 comment.setContent(plainCommentHtml(content));
             }
+            String profileImgPath = CommonUtil.nullToBlank(comment.getProfileImgPath()).trim();
+            comment.setProfileImgUrl(profileImgPath.isEmpty() ? ""
+                    : profileUrlByPath.computeIfAbsent(profileImgPath, this::profileImgUrl));
+            // 스토리지 경로는 화면에 내려주지 않음
+            comment.setProfileImgPath(null);
         }
         return comments;
     }
 
+    /** 프로필 이미지 경로 → 조회용 presigned URL (이미지가 아니거나 실패하면 "") */
+    private String profileImgUrl(String profileImgPath) {
+        FileVO fileVO = new FileVO();
+        fileVO.setFilePath(profileImgPath);
+        int slashIndex = profileImgPath.lastIndexOf('/');
+        fileVO.setFileName(slashIndex >= 0 ? profileImgPath.substring(slashIndex + 1) : profileImgPath);
+        try {
+            Map<String, Object> raw = fileService.createViewPresignedUrlForStorageObject(fileVO);
+            if (raw == null || !"IMAGE".equals(String.valueOf(raw.get("viewType"))) || raw.get("url") == null) {
+                return "";
+            }
+            return String.valueOf(raw.get("url"));
+        } catch (Exception e) {
+            log.warn("아이디어 댓글 프로필 이미지 URL 생성 실패", e);
+            return "";
+        }
+    }
+
     public void saveComment(IdeaCommentVO comment) {
+        // 본문만 받는다 — 답글의 답글 앞 대댓글 표시(@이름(아이디))는 서버가 붙이므로, 본문 안의 언급만 멘션이다
         String content = CommonUtil.nullToBlank(comment.getContent()).trim();
         // Older clients submit plain text. Store it as escaped HTML without reinterpreting tags.
         String html = comment.isRichText() ? content : plainCommentHtml(content);
@@ -132,33 +161,39 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         if (commentText.codePointCount(0, commentText.length()) > MAX_COMMENT_LENGTH) {
             throw new IllegalArgumentException("댓글과 답글은 최대 3,000자까지 입력할 수 있습니다.");
         }
-        comment.setContent(COMMENT_HTML_PREFIX + html);
         comment.setCreateId(SessionUtil.getUserId());
 
         inTransaction(() -> {
             lockCommentIdea(comment);
             List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
             if (!CommonUtil.isEmpty(comment.getCommentId())) {
-                String previousText = comments.stream()
+                IdeaCommentVO previous = comments.stream()
                         .filter(row -> comment.getCommentId().equals(row.getCommentId()))
-                        .map(row -> BoardMentionService.htmlText(row.getContent()))
-                        .findFirst().orElse("");
+                        .findFirst().orElse(null);
+                String marker = replyMarker(comments, previous == null ? null : previous.getParentId());
+                String previousText = previous == null ? "" : BoardMentionService.htmlText(previous.getContent());
+                if (!marker.isEmpty() && previousText.startsWith(marker)) {
+                    previousText = previousText.substring(marker.length());
+                }
+                comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, marker));
                 if (ideaDAO.updateComment(comment) == 0) {
                     throw new IllegalArgumentException("본인이 작성한 댓글만 수정할 수 있습니다.");
                 }
                 boardMentionService.notifyNewMentions(commentText, previousText, comment.getCommentId(), null);
                 return;
             }
+            IdeaCommentVO parent = null;
             if (CommonUtil.isEmpty(comment.getParentId())) {
                 comment.setParentId(null);
                 comment.setDepth(1);
             } else {
-                IdeaCommentVO parent = comments.stream()
+                parent = comments.stream()
                         .filter(row -> row.getCommentId().equals(comment.getParentId()))
                         .findFirst()
                         .orElseThrow(() -> new IllegalArgumentException("답글을 달 댓글을 찾을 수 없습니다."));
                 comment.setDepth(Math.min(parent.getDepth() + 1, COMMENT_MAX_DEPTH));
             }
+            comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, replyMarker(comments, comment.getParentId())));
             int lastSortOrder = comments.stream()
                     .filter(row -> java.util.Objects.equals(row.getParentId(), comment.getParentId()))
                     .mapToInt(IdeaCommentVO::getSortOrd)
@@ -166,8 +201,36 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
             comment.setSortOrd(lastSortOrder + 1);
             comment.setCommentId(CommonUtil.generateTableKey(COMMENT_ID_PREFIX, ideaDAO.selectMaxCommentId(COMMENT_ID_PREFIX)));
             ideaDAO.insertComment(comment);
+            // 멘션 알림은 본문 안의 언급만, 상위 댓글 작성자에게는 답글 알림
             boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
+            if (parent != null) {
+                boardMentionService.notifyIdeaReply(commentText, parent.getCreateId(), comment.getCommentId());
+            }
         });
+    }
+
+    /**
+     * 대댓글 표시 — 답글에 다는 답글(답글의 답글)이면 상위 작성자를 "@이름(아이디)"로 앞에 붙인다.
+     * 댓글에 바로 다는 답글은 들여쓰기만으로 구분되므로 붙이지 않는다.
+     */
+    private static String replyMarker(List<IdeaCommentVO> comments, String parentId) {
+        if (CommonUtil.isEmpty(parentId)) {
+            return "";
+        }
+        return comments.stream()
+                .filter(row -> row.getCommentId().equals(parentId))
+                .filter(row -> !CommonUtil.isEmpty(row.getParentId()) && !CommonUtil.isEmpty(row.getCreateNm()))
+                .map(row -> "@" + row.getCreateNm() + "(" + row.getCreateId() + ")")
+                .findFirst().orElse("");
+    }
+
+    /** 본문 첫 줄 앞에 대댓글 표시를 넣는다 — 별도 문단으로 감싸면 본문과 줄이 갈리므로 같은 줄에 붙인다 */
+    private static String withReplyMarker(String html, String marker) {
+        if (marker.isEmpty()) {
+            return html;
+        }
+        String escaped = HtmlUtils.htmlEscape(marker) + " ";
+        return html.startsWith("<p>") ? "<p>" + escaped + html.substring(3) : escaped + html;
     }
 
     private String plainCommentHtml(String content) {
@@ -252,7 +315,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     }
 
     public void deleteIdea(IdeaVO ideaVO) throws Exception {
-        IdeaVO saved = selectIdeaForWrite(ideaVO.getIdeaId(), SessionUtil.getUserId());
+        // 작성자 본인 또는 관리자 역할이면 삭제할 수 있다 (수정은 본인만)
+        String userId = SessionUtil.getUserId();
+        IdeaVO saved = isIdeaAdmin(userId) ? selectIdeaForAdmin(ideaVO.getIdeaId()) : selectIdeaForWrite(ideaVO.getIdeaId(), userId);
         deleteIdeaAll(saved.getIdeaId());
     }
 
@@ -300,6 +365,21 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     }
 
     /* ===================== 내부 ===================== */
+
+    private boolean isIdeaAdmin(String userId) throws Exception {
+        return !CommonUtil.isEmpty(userId) && ideaDAO.hasUserRole(userId, ROLE_ID_ADMIN);
+    }
+
+    /** 관리자용 — 작성자와 관계없이 사용 중인 글만 확인 */
+    private IdeaVO selectIdeaForAdmin(String ideaId) throws Exception {
+        IdeaVO param = new IdeaVO();
+        param.setIdeaId(ideaId);
+        IdeaVO saved = CommonUtil.isEmpty(ideaId) ? null : ideaDAO.selectIdeaDetail(param);
+        if (saved == null) {
+            throw new IllegalArgumentException("아이디어를 찾을 수 없습니다.");
+        }
+        return saved;
+    }
 
     private IdeaVO selectIdeaForWrite(String ideaId, String userId) throws Exception {
         IdeaVO param = new IdeaVO();
