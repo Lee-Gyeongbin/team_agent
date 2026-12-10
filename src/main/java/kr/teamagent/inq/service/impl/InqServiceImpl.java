@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import kr.teamagent.common.CommonVO;
 import kr.teamagent.common.system.service.impl.CommonServiceImpl;
 import kr.teamagent.common.system.service.impl.FileServiceImpl;
+import kr.teamagent.common.system.service.impl.MenuPermissionServiceImpl;
 import kr.teamagent.common.util.CommonUtil;
 import kr.teamagent.common.util.ExcelUtil;
 import kr.teamagent.common.util.KeyGenerate;
@@ -95,6 +96,12 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     @Autowired
     private CommonServiceImpl commonService;
 
+    @Autowired
+    private MenuPermissionServiceImpl menuPermissionService;
+
+    /** 문의관리(관리자) 화면 경로 — 이 화면 조회 권한이 있으면 비밀글을 열람할 수 있다 */
+    private static final String INQ_MANAGE_MENU = "/inq-manage";
+
     // ── 문의사항 ───────────────────────────────────────────────────────────
 
     /** 문의사항 목록 조회 — 사용자 화면은 남의 비밀글 제목을 가린다 */
@@ -102,7 +109,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         String userId = SessionUtil.getUserId();
         int pageIndex = searchVO.getPageIndex() > 0 ? searchVO.getPageIndex() : 1;
         searchVO.setUserId(userId);
-        searchVO.setManageYn(manage ? "Y" : "N");
+        // 검색어 조회 시 남의 비밀글 포함 여부 — 관리자는 문의하기 화면에서도 비밀글을 열람하므로 검색에도 포함한다
+        searchVO.setManageYn(manage || menuPermissionService.canRead(INQ_MANAGE_MENU) ? "Y" : "N");
         searchVO.setFirstIndex((pageIndex - 1) * PAGE_SIZE);
         searchVO.setRecordCountPerPage(PAGE_SIZE);
 
@@ -609,8 +617,15 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         }
     }
 
-    private boolean isMasked(InqVO row, boolean manage, String userId) {
-        return !manage && "Y".equals(row.getSecretYn()) && !userId.equals(row.getCrtrId());
+    /**
+     * 비밀글을 가릴지 — 작성자 본인과 관리자는 문의하기(사용자) 화면에서도 열람한다
+     * 관리자 = 문의관리 화면(/inq-manage) 조회 권한 보유자 (관리자 API의 @RequirePermission과 같은 기준)
+     */
+    private boolean isMasked(InqVO row, boolean manage, String userId) throws Exception {
+        if (manage || !"Y".equals(row.getSecretYn()) || userId.equals(row.getCrtrId())) {
+            return false;
+        }
+        return !menuPermissionService.canRead(INQ_MANAGE_MENU);
     }
 
     private void maskInq(InqVO row) {
