@@ -9,12 +9,18 @@
     <select id="selectComments" parameterType="string" resultType="kr.teamagent.idea.service.IdeaVO$IdeaCommentVO">
         SELECT C.ANSR_ID AS COMMENT_ID, C.IDEA_ID, NULLIF(C.UP_ANSR_ID, '') AS PARENT_ID,
                C.CONTENT, C.ANSR_USER_ID AS CREATE_ID, C.DEPTH, C.SORT_ORD,
-               U.USER_NM AS CREATE_NM, DATE_FORMAT(C.CREATE_DT, '%Y-%m-%d %H:%i') AS CREATE_DT
+               U.USER_NM AS CREATE_NM, U.PROFILE_IMG_PATH,
+               DATE_FORMAT(C.CREATE_DT, '%Y-%m-%d %H:%i:%s') AS CREATE_DT
         FROM tb_idea_ansr C
         JOIN TB_IDEA I ON I.IDEA_ID = C.IDEA_ID AND I.USE_YN = 'Y'
         LEFT JOIN TB_USER U ON U.USER_ID = C.ANSR_USER_ID
         WHERE C.IDEA_ID = #{ideaId} AND C.USE_YN = 'Y'
         ORDER BY C.SORT_ORD, C.CREATE_DT, C.ANSR_ID
+    </select>
+
+    <!-- 댓글 ID 채번 — 예전 UUID 댓글이 MAX에 섞이지 않도록 접두사로 시작하는 ID만 본다 -->
+    <select id="selectMaxCommentId" parameterType="string" resultType="string">
+        SELECT MAX(ANSR_ID) FROM tb_idea_ansr WHERE ANSR_ID LIKE CONCAT(#{prefix}, '%')
     </select>
 
     <insert id="insertComment">
@@ -101,11 +107,20 @@
             , CASE WHEN L.USER_ID IS NULL THEN 'N' ELSE 'Y' END AS LIKED_YN
             , I.CREATE_ID
             , U.USER_NM AS CREATE_NM
-            , DATE_FORMAT(I.CREATE_DT, '%Y-%m-%d') AS CREATE_DT
+            , DATE_FORMAT(I.CREATE_DT, '%Y-%m-%d %H:%i:%s') AS CREATE_DT
         <include refid="fromIdea"/>
             LEFT JOIN tb_idea_like L ON L.IDEA_ID = I.IDEA_ID AND L.ANSR_ID = '' AND L.USER_ID = #{userId}
         WHERE I.IDEA_ID = #{ideaId}
             AND I.USE_YN = 'Y'
+    </select>
+
+    <select id="selectUserRoleCnt" parameterType="map" resultType="int">
+        /* 사용자 역할 보유 여부 idea.selectUserRoleCnt — 아이디어 관리자(관리자 역할) 판단용 */
+        SELECT COUNT(1)
+        FROM TB_USER_ROLE UR
+            JOIN TB_ROLE_GRP G ON G.ROLE_ID = UR.ROLE_ID AND G.USE_YN = 'Y'
+        WHERE UR.USER_ID = #{userId}
+            AND UR.ROLE_ID = #{roleId}
     </select>
 
     <select id="selectIdeaFileList" parameterType="string" resultType="kr.teamagent.idea.service.IdeaVO$IdeaFileVO">

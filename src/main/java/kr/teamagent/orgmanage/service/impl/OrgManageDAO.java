@@ -44,6 +44,20 @@ public class OrgManageDAO extends EgovComAbstractDAO {
     }
 
     /**
+     * 조직(하위 조직 포함) 사용자 목록 조회 — nameKeyword 가 있으면 전체 검색
+     * @param orgId
+     * @param nameKeyword
+     * @return list
+     * @throws Exception
+     */
+    public List<OrgManageVO> selectOrgUserList(String orgId, String nameKeyword) throws Exception {
+        HashMap<String, Object> paramMap = new HashMap<>();
+        paramMap.put("orgId", orgId);
+        paramMap.put("nameKeyword", nameKeyword);
+        return selectList("orgManage.selectOrgUserList", paramMap);
+    }
+
+    /**
      * 조직 등록
      * @param orgManageVO
      * @return

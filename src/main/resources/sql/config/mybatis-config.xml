@@ -44,6 +44,7 @@
         <typeAlias alias="myDocumentsVO"                     type="kr.teamagent.mydocuments.service.MyDocumentsVO"/>
         <typeAlias alias="apiCallLogVO"                      type="kr.teamagent.common.apilog.service.ApiCallLogVO"/>
         <typeAlias alias="ideaVO"                            type="kr.teamagent.idea.service.IdeaVO"/>
+        <typeAlias alias="chunkProfileVO"                    type="kr.teamagent.chunkprofile.service.ChunkProfileVO"/>
     </typeAliases>
 
     <typeHandlers>

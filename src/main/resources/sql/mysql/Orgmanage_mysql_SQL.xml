@@ -39,6 +39,55 @@
         ORDER BY U.CREATE_DT DESC
     </select>
 
+    <select id="selectOrgUserList" resultType="orgManageVO">
+        /* 조직(하위 조직 포함) 사용자 목록 — 공통 사용자 선택용, 사용 중인 사용자만 orgManage.selectOrgUserList
+           nameKeyword 가 있으면 조직 무관 전체에서 이름·아이디 검색 (roleManage.selectOrgUserList 와 같은 규칙) */
+        <if test="nameKeyword == null or nameKeyword == ''">
+        WITH RECURSIVE ORG_TREE AS (
+            SELECT
+                ORG_ID
+            FROM TB_ORG
+            WHERE ORG_ID = #{orgId}
+                AND USE_YN = 'Y'
+            UNION ALL
+            SELECT
+                C.ORG_ID
+            FROM TB_ORG C
+                INNER JOIN ORG_TREE P
+                    ON C.PARENT_ORG_ID = P.ORG_ID
+            WHERE C.USE_YN = 'Y'
+        )
+        </if>
+        SELECT
+            U.PROFILE_IMG_PATH,
+            U.USER_ID,
+            U.USER_NM,
+            U.EMAIL,
+            U.PHONE,
+            U.ORG_ID,
+            O.ORG_NM,
+            U.ACCT_STATUS_CD,
+            C.DESCRIPTION AS ACCT_STATUS_DESC
+        FROM TB_USER U
+            <if test="nameKeyword == null or nameKeyword == ''">
+            INNER JOIN ORG_TREE T
+                ON T.ORG_ID = U.ORG_ID
+            </if>
+            LEFT JOIN TB_ORG O
+                ON O.ORG_ID = U.ORG_ID
+            LEFT JOIN TB_CODE C
+                ON U.ACCT_STATUS_CD = C.CODE_ID
+                AND C.CODE_GRP_ID = 'CG000001'
+        WHERE U.USE_YN = 'Y'
+        <if test="nameKeyword != null and nameKeyword != ''">
+            AND (
+                LOCATE(LOWER(#{nameKeyword}), LOWER(U.USER_NM)) > 0
+                OR LOCATE(LOWER(#{nameKeyword}), LOWER(U.USER_ID)) > 0
+            )
+        </if>
+        ORDER BY U.USER_NM ASC, U.USER_ID ASC
+    </select>
+
     <insert id="insertOrg" parameterType="orgManageVO">
         /* 조직 등록 orgManage.insertOrg */
         INSERT INTO TB_ORG (

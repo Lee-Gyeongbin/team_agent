@@ -2,6 +2,43 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="inq">
 
+    <select id="lockInqForAnswerSave" parameterType="string" resultType="string" useCache="false" flushCache="true">
+        SELECT INQ_ID FROM TB_INQ WHERE INQ_ID = #{inqId} FOR UPDATE
+    </select>
+
+    <select id="selectBoardMentionRecipients" parameterType="map" resultType="map">
+        SELECT U.USER_ID AS createUserId, U.USER_NM AS userNm
+            /* 문의하기 관리 조회 권한 여부 — 문의 멘션 알림 유형(IM/II) 판단용 */
+            , CASE WHEN EXISTS (
+                SELECT 1
+                FROM TB_USER_ROLE UR2
+                JOIN TB_ROLE_GRP G2 ON G2.ROLE_ID = UR2.ROLE_ID AND G2.USE_YN = 'Y'
+                JOIN TB_ROLE_MENU RM2 ON RM2.ROLE_ID = UR2.ROLE_ID AND RM2.READ_YN = 'Y'
+                JOIN TB_MENU M2 ON M2.MENU_ID = RM2.MENU_ID AND M2.USE_YN = 'Y' AND M2.SRC_PATH = '/inq-manage'
+                WHERE UR2.USER_ID = U.USER_ID
+              ) THEN 'Y' ELSE 'N' END AS manageYn
+        FROM TB_USER U
+        WHERE U.USE_YN = 'Y'
+          AND EXISTS (
+            SELECT 1
+            FROM TB_USER_ROLE UR
+            JOIN TB_ROLE_GRP G ON G.ROLE_ID = UR.ROLE_ID AND G.USE_YN = 'Y'
+            JOIN TB_ROLE_MENU RM ON RM.ROLE_ID = UR.ROLE_ID AND RM.READ_YN = 'Y'
+            JOIN TB_MENU M ON M.MENU_ID = RM.MENU_ID AND M.USE_YN = 'Y'
+            WHERE UR.USER_ID = U.USER_ID
+              AND (
+                M.SRC_PATH = #{menuPath}
+                <choose>
+                  <when test="publicInquiry">OR M.SRC_PATH = '/inq'</when>
+                  <when test="inquiryOwnerId != null">
+                    OR (U.USER_ID = #{inquiryOwnerId} AND M.SRC_PATH = '/inq')
+                  </when>
+                </choose>
+              )
+          )
+        ORDER BY U.USER_NM, U.USER_ID
+    </select>
+
     <!-- ===== TB_INQ ===== -->
 
     <select id="selectInqList" parameterType="kr.teamagent.inq.service.InqVO" resultType="kr.teamagent.inq.service.InqVO">
@@ -22,7 +59,7 @@
             , IF(EXISTS (SELECT 1 FROM TB_INQ_ANSR R WHERE R.INQ_ID = A.INQ_ID AND R.DEPTH = 1 AND R.USE_YN = 'Y'), 'Y', 'N') AS ANSWER_YN
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.USE_YN = 'Y'
@@ -96,7 +133,7 @@
             , DATE_FORMAT(A.CREATE_DT, '%Y-%m-%d') AS CREATE_DT
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.USE_YN = 'Y'
@@ -165,7 +202,7 @@
             , IF(EXISTS (SELECT 1 FROM TB_INQ_ANSR R WHERE R.INQ_ID = A.INQ_ID AND R.DEPTH = 1 AND R.USE_YN = 'Y'), 'Y', 'N') AS ANSWER_YN
         FROM TB_INQ A
             LEFT JOIN TB_CODE C ON C.CODE_GRP_ID = 'IS000002' AND C.CODE_ID = A.CAT_CD
-            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD
+            LEFT JOIN TB_CODE S ON S.CODE_GRP_ID = 'IS000001' AND S.CODE_ID = A.STATUS_CD AND S.USE_YN = 'Y'
             LEFT JOIN TB_AGT G ON G.AGENT_ID = A.AGENT_ID
             LEFT JOIN TB_USER U ON U.USER_ID = A.CRTR_ID
         WHERE A.INQ_ID = #{inqId}
@@ -216,13 +253,15 @@
     </update>
 
     <update id="updateInqStatus" parameterType="kr.teamagent.inq.service.InqVO">
-        /* 문의사항 처리상태 변경 inq.updateInqStatus */
+        /* 문의사항 처리상태 변경 inq.updateInqStatus — 문의(003)·접수(002)·답변완료(001)인 글을 다른 상태로 바꿀 때만 */
         UPDATE TB_INQ
         SET
             STATUS_CD = #{statusCd}
             , MODIFY_DT = NOW()
         WHERE INQ_ID = #{inqId}
             AND USE_YN = 'Y'
+            AND STATUS_CD IN ('003', '002', '001')
+            AND STATUS_CD &lt;&gt; #{statusCd}
     </update>
 
     <update id="deleteInq" parameterType="kr.teamagent.inq.service.InqVO">

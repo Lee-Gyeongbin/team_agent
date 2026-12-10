@@ -1,6 +1,8 @@
 package kr.teamagent.idea.service.impl;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Repository;
 
@@ -19,6 +21,10 @@ public class IdeaDAO extends EgovComAbstractDAO {
 
     public List<IdeaCommentVO> selectComments(String ideaId) throws Exception {
         return selectList("idea.selectComments", ideaId);
+    }
+
+    public String selectMaxCommentId(String prefix) throws Exception {
+        return selectOne("idea.selectMaxCommentId", prefix);
     }
 
     public int insertComment(IdeaCommentVO comment) throws Exception {
@@ -43,6 +49,15 @@ public class IdeaDAO extends EgovComAbstractDAO {
 
     public IdeaVO selectIdeaDetail(IdeaVO searchVO) throws Exception {
         return selectOne("idea.selectIdeaDetail", searchVO);
+    }
+
+    /** 사용자가 해당 역할(사용 중인 권한그룹)에 속하는지 */
+    public boolean hasUserRole(String userId, String roleId) throws Exception {
+        Map<String, String> param = new HashMap<>();
+        param.put("userId", userId);
+        param.put("roleId", roleId);
+        Integer count = selectOne("idea.selectUserRoleCnt", param);
+        return count != null && count > 0;
     }
 
     public List<IdeaFileVO> selectIdeaFileList(String ideaId) throws Exception {

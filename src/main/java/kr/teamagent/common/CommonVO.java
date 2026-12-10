@@ -86,6 +86,7 @@ public class CommonVO extends ComDefaultVO {
         private String title;
         private String content;
         private String refId;
+        private String commentId;
         private String readYn;
         private String readDt;
         private String useYn;

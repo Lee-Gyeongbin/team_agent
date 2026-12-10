@@ -46,6 +46,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
+            D.CHUNK_PROF_USE_YN,
             COALESCE(DOC_CNT.DOC_CNT, 0) AS DOC_CNT,
             COALESCE(URL_CNT.URL_CNT, 0) AS URL_CNT,
 
@@ -102,6 +103,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
+            D.CHUNK_PROF_USE_YN,
             D.DATASET_BUILD_STATUS_CD,
             D.EMBED_MODEL_CD,
             D.VECTOR_DB_CD,
@@ -221,6 +223,7 @@
             , CHUNK_CNT
             , SRCH_QUAL
             , USE_YN
+            , CHUNK_PROF_USE_YN
             , CREATE_DT
             , MODIFY_DT
         ) VALUES (
@@ -238,9 +241,11 @@
             , #{chunkCnt, jdbcType=INTEGER}
             , #{srchQual, jdbcType=DECIMAL}
             , #{useYn, jdbcType=VARCHAR}
+            , IFNULL(#{chunkProfUseYn, jdbcType=CHAR}, 'N')
             , NOW()
             , NOW()
         )
+        /* CHUNK_PROF_USE_YN 은 수정 시 바꾸지 않는다 — 전환은 전체 재구축(init) 때 convertDatasetToChunkProfile 로만 */
         ON DUPLICATE KEY UPDATE
             DS_NM = VALUES(DS_NM)
             , DESCRIPTION = VALUES(DESCRIPTION)
@@ -327,6 +332,22 @@
         </foreach>
         AND D.USE_YN = 'Y'
     </insert>
+
+    <update id="convertDatasetToChunkProfile" parameterType="datasetVO">
+        /* 전체 재구축(init) 시 청킹 프로파일 방식으로 전환 dataset.convertDatasetToChunkProfile
+           청킹 컬럼은 기본 프로파일 값으로 맞춘다(문서별 청킹은 RAG 가 TB_DOC_FILE.CHUNK_PROF_ID 로 한다) */
+        UPDATE TB_DS D
+        JOIN TB_CHUNK_PROF P
+            ON P.DEFAULT_YN = 'Y'
+        SET D.CHUNK_PROF_USE_YN = 'Y'
+            , D.CHUNK_ALGO_CD = P.CHUNK_ALGO_CD
+            , D.CHUNK_OPT_JSON = CAST(P.CHUNK_OPT_JSON AS CHAR)
+            , D.CHUNK_SIZE = P.CHUNK_SIZE
+            , D.CHUNK_OVERLAP = P.CHUNK_OVERLAP
+            , D.MODIFY_DT = NOW()
+        WHERE D.DATASET_ID = #{datasetId}
+          AND D.CHUNK_PROF_USE_YN = 'N'
+    </update>
 
     <update id="updateDataSetStatus">
         /* 데이터셋 useYn, datasetBuildStatusCd 수정 dataset.updateDataSetStatus */

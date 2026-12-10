@@ -26,6 +26,8 @@ public class IdeaVO extends CommonVO {
     private Integer commentCnt;
     /** 로그인 사용자의 추천 여부 (Y/N) */
     private String likedYn;
+    /** 로그인 사용자가 아이디어 관리자(관리자 역할)인지 (Y/N) — 관리자는 모든 글을 삭제할 수 있다 */
+    private String adminYn;
     private String createDt;
     private String modifyDt;
     private String createId;
@@ -71,6 +73,10 @@ public class IdeaVO extends CommonVO {
         private String content;
         private String createId;
         private String createNm;
+        /** 작성자 프로필 사진 스토리지 경로 — 화면에는 내려주지 않고 profileImgUrl로 바꿔 준다 */
+        private String profileImgPath;
+        /** 작성자 프로필 사진 조회용 presigned URL (없으면 "") */
+        private String profileImgUrl;
         private String createDt;
         private String modifyId;
         private int depth;
