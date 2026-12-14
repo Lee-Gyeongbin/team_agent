@@ -44,7 +44,7 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
     private static final Logger logger = LoggerFactory.getLogger(DatasetServiceImpl.class);
     private static final ExecutorService DATASET_BUILD_EXECUTOR = Executors.newFixedThreadPool(5);
     /** TB_DS.DATASET_BUILD_STATUS_CD — 구축 중 / 구축 완료 / 재구축 필요 */
-    private static final String MENU_PATH_DOC_DATASET = "/doc-dataset";
+    private static final String MENU_PATH_DOC_DATASET = "/rag-dataset";
     private static final String BUILD_STATUS_BUILDING = "002";
     private static final String BUILD_STATUS_DONE = "003";
     private static final String BUILD_STATUS_REBUILD = "005";
@@ -203,8 +203,8 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
      * @throws IllegalArgumentException 연결할 수 없는 데이터셋이 있거나 데이터셋 메뉴 기능 권한이 없을 때
      */
     public void validateAttachableDatasets(List<String> datasetIds) throws Exception {
-        if (!datasetIds.isEmpty() && !menuPermissionService.canFunc(MENU_PATH_DOC_DATASET)) {
-            throw new IllegalArgumentException("데이터셋 연결 권한이 없습니다.");
+        if (!datasetIds.isEmpty()) {
+            requireDocDatasetFunc();
         }
         for (String datasetId : datasetIds) {
             DatasetVO searchVO = new DatasetVO();
@@ -219,6 +219,41 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
         }
     }
 
+    private void requireDocDatasetFunc() throws Exception {
+        if (!menuPermissionService.canFunc(MENU_PATH_DOC_DATASET)) {
+            throw new IllegalArgumentException("데이터셋 연결 권한이 없습니다.");
+        }
+    }
+
+    private List<DocIdItem> toDocIdItems(List<String> docFileIds) {
+        List<DocIdItem> docItems = new ArrayList<>();
+        for (String docFileId : docFileIds) {
+            DocIdItem item = new DocIdItem();
+            item.setDocFileId(docFileId);
+            docItems.add(item);
+        }
+        return docItems;
+    }
+
+    /**
+     * 구축 중(002)으로 표시하고 커밋 후 구축을 비동기로 시작한다.
+     * 구축 중 표시는 커밋 전에 해서, 응답을 받은 화면이 바로 상태를 확인해도 구축 중으로 보이게 한다.
+     */
+    private void startBuildAfterCommit(DatasetVO ds, String updateType, List<String> addDocFileIds, List<String> deleteDocFileIds) throws Exception {
+        updateBuildStatus(ds, BUILD_STATUS_BUILDING);
+        Runnable startBuild = () -> DATASET_BUILD_EXECUTOR.execute(() -> runBuild(ds, updateType, addDocFileIds, deleteDocFileIds));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    startBuild.run();
+                }
+            });
+        } else {
+            startBuild.run();
+        }
+    }
+
     /**
      * 저장소 등록 파일을 데이터셋에 연결(TB_DS_DOC)한다. 호출부 트랜잭션에 참여한다.
      * 구축 완료 상태이고 기존 연결 문서가 있는 데이터셋은 구축 중(002)으로 표시하고, 커밋 후 add 구축을 비동기로 시작한다.
@@ -229,12 +264,7 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
      */
     public List<String> attachDocFilesToDatasets(List<String> datasetIds, List<String> docFileIds) throws Exception {
         List<String> buildDatasetIds = new ArrayList<>();
-        List<DocIdItem> docItems = new ArrayList<>();
-        for (String docFileId : docFileIds) {
-            DocIdItem item = new DocIdItem();
-            item.setDocFileId(docFileId);
-            docItems.add(item);
-        }
+        List<DocIdItem> docItems = toDocIdItems(docFileIds);
         for (String datasetId : datasetIds) {
             DatasetVO searchVO = new DatasetVO();
             searchVO.setDatasetId(datasetId);
@@ -245,39 +275,66 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
             datasetDAO.saveDsDoc(searchVO);
 
             if (BUILD_STATUS_DONE.equals(ds.getDatasetBuildStatusCd()) && hasDocs) {
-                // 구축 중 표시는 커밋 전에 해서, 응답을 받은 화면이 바로 상태를 확인해도 구축 중으로 보이게 한다
-                updateBuildStatus(ds, BUILD_STATUS_BUILDING);
+                startBuildAfterCommit(ds, "add", docFileIds, new ArrayList<>());
                 buildDatasetIds.add(datasetId);
-                Runnable startBuild = () -> DATASET_BUILD_EXECUTOR.execute(() -> runAddBuild(ds, docFileIds));
-                if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            startBuild.run();
-                        }
-                    });
-                } else {
-                    startBuild.run();
-                }
             }
         }
         return buildDatasetIds;
     }
 
     /**
-     * 화면 없이 add 구축을 수행한다. 스트림을 끝까지 읽고, 실패하면 재구축 필요로 바꾼다.
-     * 구축 중 표시는 attachDocFilesToDatasets가, 완료 상태는 AI 서버가 갱신한다.
+     * 저장소 파일의 데이터셋 연결을 해제(TB_DS_DOC 삭제)한다. 호출부 트랜잭션에 참여한다.
+     * 사용 중이 아니거나 구축 중인 데이터셋은 건너뛴다(화면 선택지에 없는 데이터셋).
+     * 구축 완료 상태이고 남은 문서가 있으면 구축 중(002)으로 표시하고 커밋 후 delete_some 구축을 비동기로 시작한다.
+     * 남은 문서가 없으면 재구축 필요(005)로 표시한다.
+     * @param datasetIds 연결을 해제할 데이터셋 ID 목록
+     * @param docFileIds 문서 파일 ID 목록
+     * @return 구축을 시작한 데이터셋 ID 목록 (화면이 결과를 확인할 대상)
      */
-    private void runAddBuild(DatasetVO ds, List<String> docFileIds) {
+    public List<String> detachDocFilesFromDatasets(List<String> datasetIds, List<String> docFileIds) throws Exception {
+        List<String> buildDatasetIds = new ArrayList<>();
+        if (datasetIds.isEmpty()) {
+            return buildDatasetIds;
+        }
+        requireDocDatasetFunc();
+        List<DocIdItem> docItems = toDocIdItems(docFileIds);
+        for (String datasetId : datasetIds) {
+            DatasetVO searchVO = new DatasetVO();
+            searchVO.setDatasetId(datasetId);
+            DatasetVO ds = datasetDAO.selectDataset(searchVO);
+            if (ds == null || !"Y".equals(ds.getUseYn()) || BUILD_STATUS_BUILDING.equals(ds.getDatasetBuildStatusCd())) {
+                continue;
+            }
+            searchVO.setDocFileIdList(docItems);
+            datasetDAO.deleteDsDocByDocFile(searchVO);
+
+            if (!BUILD_STATUS_DONE.equals(ds.getDatasetBuildStatusCd())) {
+                continue;
+            }
+            if (datasetDAO.selectDsDocList(searchVO).isEmpty()) {
+                updateBuildStatus(ds, BUILD_STATUS_REBUILD);
+            } else {
+                startBuildAfterCommit(ds, "delete_some", new ArrayList<>(), docFileIds);
+                buildDatasetIds.add(datasetId);
+            }
+        }
+        return buildDatasetIds;
+    }
+
+    /**
+     * 화면 없이 구축을 수행한다. 스트림을 끝까지 읽고, 실패하면 재구축 필요로 바꾼다.
+     * 구축 중 표시는 startBuildAfterCommit이, 완료 상태는 AI 서버가 갱신한다.
+     */
+    private void runBuild(DatasetVO ds, String updateType, List<String> addDocFileIds, List<String> deleteDocFileIds) {
         String apiUrl = PropertyUtil.getProperty("Globals.dataset.build.apiUrl");
         boolean success = false;
         if (CommonUtil.isEmpty(apiUrl)) {
             logger.warn("dataset build API URL 미설정 - datasetId={}", ds.getDatasetId());
         } else {
-            success = relayDatasetBuildStream(apiUrl, ds.getDatasetId(), "add", docFileIds, new ArrayList<>(), "N", null);
+            success = relayDatasetBuildStream(apiUrl, ds.getDatasetId(), updateType, addDocFileIds, deleteDocFileIds, "N", null);
         }
         if (!success) {
-            logger.warn("dataset add build failed - datasetId={}", ds.getDatasetId());
+            logger.warn("dataset {} build failed - datasetId={}", updateType, ds.getDatasetId());
             try {
                 updateBuildStatus(ds, BUILD_STATUS_REBUILD);
             } catch (Exception e) {

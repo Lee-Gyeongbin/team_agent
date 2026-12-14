@@ -137,6 +137,13 @@ public class DatasetDAO extends EgovComAbstractDAO {
     public int deleteDatasetDoc(DatasetVO datasetVO) throws Exception {
         return delete("dataset.deleteDatasetDoc", datasetVO);
     }
+
+    /**
+     * 데이터셋 매핑에서 지정한 문서만 삭제
+     */
+    public int deleteDsDocByDocFile(DatasetVO datasetVO) throws Exception {
+        return delete("dataset.deleteDsDocByDocFile", datasetVO);
+    }
     
     /**
      * 데이터셋 문서 저장

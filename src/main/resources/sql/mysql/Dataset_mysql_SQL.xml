@@ -305,6 +305,16 @@
         WHERE DATASET_ID = #{datasetId}
     </delete>
 
+    <delete id="deleteDsDocByDocFile" parameterType="datasetVO">
+        /* 데이터셋 매핑 문서 일부 삭제 dataset.deleteDsDocByDocFile */
+        DELETE FROM TB_DS_DOC
+        WHERE DATASET_ID = #{datasetId}
+        AND DOC_FILE_ID IN
+        <foreach collection="docFileIdList" item="item" open="(" separator="," close=")">
+            #{item.docFileId}
+        </foreach>
+    </delete>
+
     <insert id="saveDsDoc" parameterType="datasetVO">
         /* 데이터셋 매핑 문서 저장 dataset.saveDsDoc */
         INSERT INTO TB_DS_DOC
