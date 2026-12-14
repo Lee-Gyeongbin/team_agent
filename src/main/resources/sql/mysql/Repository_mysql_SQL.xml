@@ -110,6 +110,14 @@
                     1 = 1
                     AND B.DOC_FILE_ID = A.DOC_FILE_ID
             ) AS DS_NM
+            , (
+                SELECT
+                    GROUP_CONCAT(B.DATASET_ID SEPARATOR ',')
+                FROM
+                    TB_DS_DOC B
+                WHERE
+                    B.DOC_FILE_ID = A.DOC_FILE_ID
+            ) AS DS_IDS
             , A.CHUNK_PROF_ID
             , CP.PROF_CD
             , CP.PROF_NM
@@ -221,6 +229,13 @@
             #{id}
         </foreach>
     </update>
+
+    <select id="selectDocDatasetIdList" parameterType="repositoryVO" resultType="string">
+        /* 파일에 연결된 데이터셋 ID 목록 조회 repository.selectDocDatasetIdList */
+        SELECT DATASET_ID
+        FROM TB_DS_DOC
+        WHERE DOC_FILE_ID = #{docFileId}
+    </select>
 
     <update id="updateDatasetBuildStatusCd" parameterType="repositoryVO">
         /* 데이터셋 구축 상태 변경 repository.updateDatasetBuildStatusCd */

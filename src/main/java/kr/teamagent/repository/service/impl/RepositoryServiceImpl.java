@@ -259,10 +259,31 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
         String loginUserId = loginUser != null ? loginUser.getUserId() : null;
         dataVO.setModifyUserId(loginUserId);
 
+        // datasetIdList가 null이면 연결 변경 없음, 있으면 현재 연결과 비교해 추가·해제
+        List<String> addDatasetIds = new ArrayList<>();
+        List<String> removeDatasetIds = new ArrayList<>();
+        if (dataVO.getDatasetIdList() != null) {
+            List<String> requested = new ArrayList<>(new LinkedHashSet<>(dataVO.getDatasetIdList()));
+            List<String> current = repositoryDAO.selectDocDatasetIdList(dataVO);
+            addDatasetIds.addAll(requested);
+            addDatasetIds.removeAll(current);
+            removeDatasetIds.addAll(current);
+            removeDatasetIds.removeAll(requested);
+            datasetService.validateAttachableDatasets(addDatasetIds);
+        }
+
         int updated = repositoryDAO.updateDocFilePoolMeta(dataVO);
         if (updated > 0) {
+            List<String> docFileIds = new ArrayList<>();
+            docFileIds.add(dataVO.getDocFileId());
+            List<String> buildDatasetIds = new ArrayList<>();
+            if (!addDatasetIds.isEmpty()) {
+                buildDatasetIds.addAll(datasetService.attachDocFilesToDatasets(addDatasetIds, docFileIds));
+            }
+            buildDatasetIds.addAll(datasetService.detachDocFilesFromDatasets(removeDatasetIds, docFileIds));
             resultMap.put("successYn", true);
             resultMap.put("returnMsg", "요청사항을 성공하였습니다.");
+            resultMap.put("buildDatasetIdList", buildDatasetIds);
             return resultMap;
         }
         resultMap.put("successYn", false);

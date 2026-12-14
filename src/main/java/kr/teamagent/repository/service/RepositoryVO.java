@@ -72,6 +72,8 @@ public class RepositoryVO {
     private Integer activeDsCnt;
     /** 연결 데이터셋명 */
     private String dsNm;
+    /** 연결 데이터셋 ID (쉼표 구분) */
+    private String dsIds;
 
     /** 청킹 프로파일 배정 (TB_DOC_FILE.CHUNK_PROF_ID). null = 아직 판정 안 됨 */
     private String chunkProfId;
