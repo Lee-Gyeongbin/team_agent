@@ -39,6 +39,11 @@
         ORDER BY U.USER_NM, U.USER_ID
     </select>
 
+    <!-- 답변 ID 채번 — 접두사로 시작하는 ID만 본다 (형식이 다른 옛 ID가 MAX에 섞이면 번호가 1부터 다시 시작된다) -->
+    <select id="selectMaxInqAnsrId" parameterType="string" resultType="string" useCache="false" flushCache="true">
+        SELECT MAX(ANSR_ID) FROM TB_INQ_ANSR WHERE ANSR_ID LIKE CONCAT(#{prefix}, '%')
+    </select>
+
     <!-- ===== TB_INQ ===== -->
 
     <select id="selectInqList" parameterType="kr.teamagent.inq.service.InqVO" resultType="kr.teamagent.inq.service.InqVO">
@@ -323,7 +328,6 @@
             , SORT_ORD
             , USE_YN
             , CREATE_DT
-            , MODIFY_DT
         ) VALUES (
             #{ansrId}
             , #{inqId}
@@ -333,7 +337,6 @@
             , #{depth}
             , #{sortOrd}
             , 'Y'
-            , NOW()
             , NOW()
         )
     </insert>

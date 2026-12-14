@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import javax.servlet.http.HttpServletResponse;
 
@@ -23,10 +24,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import kr.teamagent.common.CommonVO;
+import kr.teamagent.common.system.service.impl.BoardMentionService;
 import kr.teamagent.common.system.service.impl.CommonServiceImpl;
 import kr.teamagent.common.system.service.impl.FileServiceImpl;
 import kr.teamagent.common.system.service.impl.MenuPermissionServiceImpl;
@@ -35,7 +36,6 @@ import kr.teamagent.common.util.ExcelUtil;
 import kr.teamagent.common.util.KeyGenerate;
 import kr.teamagent.common.util.SessionUtil;
 import kr.teamagent.common.util.service.FileVO;
-import kr.teamagent.idea.service.impl.IdeaServiceImpl;
 import kr.teamagent.inq.service.InqVO;
 
 @Service
@@ -60,12 +60,14 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     private static final int MAX_ANSWER_LENGTH = 3_000;
     /** 답변·댓글 최대 단계 (1 = 관리자 답변, 2 = 답글, 3 = 답글의 답글) */
     private static final int ANSR_MAX_DEPTH = 3;
+    /** 답변 ID 접두사 (Inq Answer) — 예: IA000001 */
+    private static final String ANSR_ID_PREFIX = "IA";
     private static final String ANSR_HTML_PREFIX = "<!-- inq-answer:html -->";
     private static final String MASKED_TITLE = "비밀글입니다.";
     /** 엑셀 변환 시 HTML 여부 판단 — 태그가 하나라도 있으면 HTML로 본다 */
     private static final Pattern HTML_TAG = Pattern.compile("<(?:[a-zA-Z][\\w-]*|/[a-zA-Z][\\w-]*|!--)[^<>]*>");
 
-    /** 문의하기 관리 메뉴 경로 — 알림을 받을 관리자(기능 권한 보유자) 조회 기준 */
+    /** 문의하기 관리 메뉴 경로 — 알림을 받을 관리자(기능 권한 보유자) 조회와 비밀글 열람 권한(조회 권한) 기준 */
     private static final String MENU_PATH_MANAGE = "/inq-manage";
 
     /** 엑셀 다운로드 — 시트명·안내문·헤더, 줄바꿈이 있는 긴 글 열(문의 내용·관리자 답변) 인덱스와 너비 */
@@ -99,8 +101,11 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     @Autowired
     private MenuPermissionServiceImpl menuPermissionService;
 
-    /** 문의관리(관리자) 화면 경로 — 이 화면 조회 권한이 있으면 비밀글을 열람할 수 있다 */
-    private static final String INQ_MANAGE_MENU = "/inq-manage";
+    @Autowired
+    private BoardMentionService boardMentionService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     // ── 문의사항 ───────────────────────────────────────────────────────────
 
@@ -110,7 +115,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         int pageIndex = searchVO.getPageIndex() > 0 ? searchVO.getPageIndex() : 1;
         searchVO.setUserId(userId);
         // 검색어 조회 시 남의 비밀글 포함 여부 — 관리자는 문의하기 화면에서도 비밀글을 열람하므로 검색에도 포함한다
-        searchVO.setManageYn(manage || menuPermissionService.canRead(INQ_MANAGE_MENU) ? "Y" : "N");
+        searchVO.setManageYn(manage || menuPermissionService.canRead(MENU_PATH_MANAGE) ? "Y" : "N");
         searchVO.setFirstIndex((pageIndex - 1) * PAGE_SIZE);
         searchVO.setRecordCountPerPage(PAGE_SIZE);
 
@@ -144,7 +149,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
             resultMap.put("answers", showAnswers
                     ? inqDAO.selectInqAnsrList(ansrSearch(inqId)).stream()
                             .filter(a -> Integer.valueOf(1).equals(a.getDepth()))
-                            .collect(java.util.stream.Collectors.toList())
+                            .collect(Collectors.toList())
                     : new ArrayList<InqVO.AnsrVO>());
         }
         resultMap.put("data", row);
@@ -165,7 +170,8 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         resultMap.put("catList", inqDAO.selectInqCodeList(CAT_GRP_ID));
         resultMap.put("statusList", statusList);
         resultMap.put("agentCatCd", CAT_CD_AGENT);
-        resultMap.put("waitingStatusCd", STATUS_CD_WAITING);        resultMap.put("pageSize", PAGE_SIZE);
+        resultMap.put("waitingStatusCd", STATUS_CD_WAITING);
+        resultMap.put("pageSize", PAGE_SIZE);
         resultMap.put("ansrMaxDepth", ANSR_MAX_DEPTH);
         return resultMap;
     }
@@ -322,7 +328,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     }
 
     private void validateTextLength(String content, boolean html, int maxLength, String message) {
-        String text = html ? Jsoup.parseBodyFragment(content).body().wholeText() : content;
+        String text = html ? BoardMentionService.htmlText(content) : content;
         if (text.codePointCount(0, text.length()) > maxLength) {
             throw new IllegalArgumentException(message);
         }
@@ -339,12 +345,12 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     private void writeInqExcelRow(Row row, InqVO vo, List<InqVO.AnsrVO> answers, XSSFCellStyle rowStyle, XSSFCellStyle textStyle) {
         List<InqVO.AnsrVO> adminAnswers = answers.stream()
                 .filter(a -> Integer.valueOf(1).equals(a.getDepth()))
-                .collect(java.util.stream.Collectors.toList());
+                .collect(Collectors.toList());
         String[] values = {
                 vo.getInqId(), vo.getCatNm(), vo.getAgentNm(), vo.getTitle(), stripHtml(vo.getContent()), vo.getCrtrNm(), vo.getCreateDt(), vo.getStatusNm(),
-                adminAnswers.stream().map(a -> answerExcelText(a.getContent())).collect(java.util.stream.Collectors.joining("\n\n")),
-                adminAnswers.stream().map(a -> CommonUtil.nullToBlank(a.getAnsrUserNm())).collect(java.util.stream.Collectors.joining("\n")),
-                adminAnswers.stream().map(a -> CommonUtil.nullToBlank(a.getCreateDt())).collect(java.util.stream.Collectors.joining("\n"))
+                adminAnswers.stream().map(a -> answerExcelText(a.getContent())).collect(Collectors.joining("\n\n")),
+                adminAnswers.stream().map(a -> CommonUtil.nullToBlank(a.getAnsrUserNm())).collect(Collectors.joining("\n")),
+                adminAnswers.stream().map(a -> CommonUtil.nullToBlank(a.getCreateDt())).collect(Collectors.joining("\n"))
         };
         for (int col = 0; col < values.length; col++) {
             boolean text = Arrays.binarySearch(EXCEL_TEXT_COLS, col) >= 0;
@@ -355,8 +361,12 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     }
 
     /** 문의사항 등록/수정 — 수정은 본인 글이며 관리자 답변 등록 전만 가능 */
-    @Transactional(rollbackFor = Exception.class)
     public String saveInq(InqVO vo) throws Exception {
+        inTransaction(() -> saveInqData(vo));
+        return vo.getInqId();
+    }
+
+    private void saveInqData(InqVO vo) throws Exception {
         String userId = SessionUtil.getUserId();
         String title = CommonUtil.nullToBlank(vo.getTitle()).trim();
         String content = CommonUtil.nullToBlank(vo.getContent()).trim();
@@ -381,18 +391,23 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         } else {
             requireEditable(requireInq(vo.getInqId()), userId);
             requireOne(inqDAO.updateInq(vo), "문의사항 수정에 실패했습니다.");
-            deleteInqFiles(vo.getInqId(), vo.getRemoveFileIds(), userId);
+            deleteInqFiles(vo.getInqId(), vo.getRemoveFileIds());
         }
         insertInqFiles(vo.getInqId(), vo.getFiles(), userId);
         if (create) {
             notifyManagers(vo.getInqId(), "새 문의 등록", currentUserNm() + "님이 새 문의를 등록했습니다.");
         }
-        return vo.getInqId();
     }
 
     /** 문의사항 삭제 — 사용자 화면은 본인 글·답변 전만, 관리자 화면은 모두 가능. 답변 → 첨부 → 문의 순으로 삭제 */
-    @Transactional(rollbackFor = Exception.class)
     public void deleteInq(String inqId, boolean manage) throws Exception {
+        List<InqVO.FileVO> files = inqDAO.selectInqFileList(fileSearch(inqId));
+        inTransaction(() -> deleteInqData(inqId, manage, files));
+        // 스토리지 객체는 DB 삭제가 커밋된 뒤에 지운다
+        files.forEach(this::deleteStorageObject);
+    }
+
+    private void deleteInqData(String inqId, boolean manage, List<InqVO.FileVO> files) throws Exception {
         InqVO row = requireInq(inqId);
         if (!manage) {
             requireEditable(row, SessionUtil.getUserId());
@@ -402,19 +417,16 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         for (InqVO.AnsrVO ansr : answers) {
             requireOne(inqDAO.deleteInqAnsr(ansr), "답변 삭제에 실패했습니다.");
         }
-        List<InqVO.FileVO> files = inqDAO.selectInqFileList(fileSearch(inqId));
         for (InqVO.FileVO file : files) {
             requireOne(inqDAO.deleteInqFile(file), "첨부파일 삭제에 실패했습니다.");
         }
         requireOne(inqDAO.deleteInq(row), "문의사항 삭제에 실패했습니다.");
-        files.forEach(this::deleteStorageObject);
     }
 
     /**
      * 문의사항 처리상태 변경 (관리자 화면) — 접수·답변완료만 고를 수 있고, 문의로 되돌릴 수 없다
      * 답변완료된 문의도 접수로 바꿀 수 있다
      */
-    @Transactional(rollbackFor = Exception.class)
     public void updateInqStatus(InqVO vo) throws Exception {
         InqVO inq = requireInq(vo.getInqId());
         boolean selectable = STATUS_CD_RECEIVED.equals(vo.getStatusCd()) || STATUS_CD_DONE.equals(vo.getStatusCd());
@@ -429,24 +441,9 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     // ── 답변·댓글 ──────────────────────────────────────────────────────────
 
     /** 답변·댓글 등록/수정 — 관리자 답변(1단계)은 관리자 화면만, 답글은 작성자 본인 또는 관리자 화면 */
-    @Transactional(rollbackFor = Exception.class)
     public void saveInqAnsr(InqVO.AnsrVO vo, boolean manage) throws Exception {
-        transactionTemplate.executeWithoutResult(status -> {
-            try {
-                saveInqAnsrWithNotifications(vo, manage);
-            } catch (RuntimeException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new IllegalStateException(e.getMessage(), e);
-            }
-        });
+        inTransaction(() -> saveInqAnsrData(vo, manage));
     }
-
-    @Autowired
-    private TransactionTemplate transactionTemplate;
-
-    @Autowired
-    private BoardMentionService boardMentionService;
 
     public List<Map<String, String>> selectMentionUsers(String inqId, boolean manage) throws Exception {
         InqVO inquiry = requireInq(inqId);
@@ -456,11 +453,10 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         return boardMentionService.selectMentionCandidates(inquiry);
     }
 
-    private void saveInqAnsrWithNotifications(InqVO.AnsrVO vo, boolean manage) throws Exception {
+    private void saveInqAnsrData(InqVO.AnsrVO vo, boolean manage) throws Exception {
         if (!manage) {
             throw new RuntimeException("관리자 화면에서만 답변을 저장할 수 있습니다.");
         }
-        String userId = SessionUtil.getUserId();
         inqDAO.lockInqForAnswerSave(vo.getInqId());
         InqVO inq = requireInq(vo.getInqId());
         String content = CommonUtil.nullToBlank(vo.getContent()).trim();
@@ -468,7 +464,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (richText) {
             content = content.substring(ANSR_HTML_PREFIX.length());
         }
-        if (content.isEmpty() || (richText && !IdeaServiceImpl.hasRichTextContent(content))) {
+        if (content.isEmpty()) {
             throw new RuntimeException("내용은 필수입니다.");
         }
         validateTextLength(content, richText, MAX_ANSWER_LENGTH,
@@ -477,28 +473,37 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         String mentionText = richText ? BoardMentionService.htmlText(content) : content;
 
         if (CommonUtil.isNotEmpty(vo.getAnsrId())) {
-            InqVO.AnsrVO row = requireAnsr(vo.getAnsrId(), vo.getInqId());
-            requireAnsrEditable(row, manage);
-            String previous = CommonUtil.nullToBlank(row.getContent());
-            requireOne(inqDAO.updateInqAnsr(vo), "답변 수정에 실패했습니다.");
-            String previousText = previous.startsWith(ANSR_HTML_PREFIX)
-                    ? BoardMentionService.htmlText(previous.substring(ANSR_HTML_PREFIX.length())) : previous;
-            boardMentionService.notifyNewMentions(mentionText, previousText, vo.getAnsrId(), inq);
-            return;
+            updateAnsrData(vo, inq, mentionText, manage);
+        } else {
+            insertAnsrData(vo, inq, mentionText);
         }
+    }
 
-        List<InqVO.AnsrVO> answers = inqDAO.selectInqAnsrList(ansrSearch(vo.getInqId()));
-        vo.setAnsrUserId(userId);
+    /** 답변 수정 — 새로 멘션된 사용자에게만 알림을 보낸다 */
+    private void updateAnsrData(InqVO.AnsrVO vo, InqVO inq, String mentionText, boolean manage) throws Exception {
+        InqVO.AnsrVO row = requireAnsr(vo.getAnsrId(), vo.getInqId());
+        requireAnsrEditable(row, manage);
+        String previous = CommonUtil.nullToBlank(row.getContent());
+        requireOne(inqDAO.updateInqAnsr(vo), "답변 수정에 실패했습니다.");
+        String previousText = previous.startsWith(ANSR_HTML_PREFIX)
+                ? BoardMentionService.htmlText(previous.substring(ANSR_HTML_PREFIX.length())) : previous;
+        boardMentionService.notifyNewMentions(mentionText, previousText, vo.getAnsrId(), inq);
+    }
+
+    /** 관리자 답변 등록 — 첫 답변이면 처리상태를 답변완료로 바꾸고 작성자에게 알린다 */
+    private void insertAnsrData(InqVO.AnsrVO vo, InqVO inq, String mentionText) throws Exception {
         if (CommonUtil.isNotEmpty(vo.getUpAnsrId())) {
             throw new RuntimeException("답변은 문의에 직접 등록해야 합니다.");
         }
+        List<InqVO.AnsrVO> answers = inqDAO.selectInqAnsrList(ansrSearch(vo.getInqId()));
+        vo.setAnsrUserId(SessionUtil.getUserId());
         vo.setUpAnsrId(null);
         vo.setDepth(1);
         vo.setSortOrd(answers.stream()
                 .filter(a -> Integer.valueOf(1).equals(a.getDepth()))
                 .mapToInt(InqVO.AnsrVO::getSortOrd)
                 .max().orElse(0) + 1);
-        vo.setAnsrId(keyGenerate.generateTableKey("IA", "TB_INQ_ANSR", "ANSR_ID"));
+        vo.setAnsrId(CommonUtil.generateTableKey(ANSR_ID_PREFIX, inqDAO.selectMaxInqAnsrId(ANSR_ID_PREFIX)));
         requireOne(inqDAO.insertInqAnsr(vo), "답변 등록에 실패했습니다.");
 
         boardMentionService.notifyNewMentions(mentionText, "", vo.getAnsrId(), inq);
@@ -507,8 +512,11 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
     }
 
     /** 답변·댓글 삭제 — 하위 답글을 먼저 삭제한 뒤 대상을 삭제한다. 처리상태는 되돌리지 않는다 */
-    @Transactional(rollbackFor = Exception.class)
     public void deleteInqAnsr(InqVO.AnsrVO vo, boolean manage) throws Exception {
+        inTransaction(() -> deleteInqAnsrData(vo, manage));
+    }
+
+    private void deleteInqAnsrData(InqVO.AnsrVO vo, boolean manage) throws Exception {
         inqDAO.lockInqForAnswerSave(vo.getInqId());
         InqVO.AnsrVO row = requireAnsr(vo.getAnsrId(), vo.getInqId());
         requireAnsrEditable(row, manage);
@@ -625,7 +633,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         if (manage || !"Y".equals(row.getSecretYn()) || userId.equals(row.getCrtrId())) {
             return false;
         }
-        return !menuPermissionService.canRead(INQ_MANAGE_MENU);
+        return !menuPermissionService.canRead(MENU_PATH_MANAGE);
     }
 
     private void maskInq(InqVO row) {
@@ -679,7 +687,7 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         }
     }
 
-    private void deleteInqFiles(String inqId, List<String> removeFileIds, String userId) throws Exception {
+    private void deleteInqFiles(String inqId, List<String> removeFileIds) throws Exception {
         if (removeFileIds == null) {
             return;
         }
@@ -778,5 +786,24 @@ public class InqServiceImpl extends EgovAbstractServiceImpl {
         InqVO.FileVO search = new InqVO.FileVO();
         search.setInqId(inqId);
         return search;
+    }
+
+    /** DB 작업 묶음 — 예외가 나면 롤백 (checked 예외는 RuntimeException으로 감싸 그대로 전달). 이 프로젝트는 @Transactional이 동작하지 않는다 */
+    @FunctionalInterface
+    private interface TxWork {
+        void run() throws Exception;
+    }
+
+    private void inTransaction(TxWork work) {
+        transactionTemplate.execute(status -> {
+            try {
+                work.run();
+                return null;
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+        });
     }
 }
