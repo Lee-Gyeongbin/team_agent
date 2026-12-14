@@ -168,7 +168,7 @@
            둘 다 포함하여 데이터셋 소스로 사용 가능 */
         SELECT
             A.DOC_FILE_ID
-            , A.FILE_NAME AS DOC_TITLE
+            , COALESCE(NULLIF(A.DOC_TITLE, ''), A.FILE_NAME) AS DOC_TITLE
             , A.CATEGORY_ID
             , A.SEC_LVL
             , A.DOC_DESC AS CONTENT
