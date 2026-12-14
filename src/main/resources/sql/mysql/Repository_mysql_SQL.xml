@@ -46,7 +46,8 @@
         </if>
         <if test="findContent != null and findContent != ''">
             AND (
-                A.FILE_NAME LIKE CONCAT('%', #{findContent}, '%')
+                A.DOC_TITLE LIKE CONCAT('%', #{findContent}, '%')
+                OR A.FILE_NAME LIKE CONCAT('%', #{findContent}, '%')
                 OR A.DOC_DESC LIKE CONCAT('%', #{findContent}, '%')
             )
         </if>
@@ -78,6 +79,8 @@
                 FROM CAT_UP CU
             ) AS CATEGORY_NAME
             , A.SEC_LVL
+            , A.DOC_TITLE
+            , A.DOC_LANG
             , A.DOC_DESC
             , A.FILE_NAME
             , A.FILE_PATH
@@ -125,7 +128,8 @@
         </if>
         <if test="findContent != null and findContent != ''">
             AND (
-                A.FILE_NAME LIKE CONCAT('%', #{findContent}, '%')
+                A.DOC_TITLE LIKE CONCAT('%', #{findContent}, '%')
+                OR A.FILE_NAME LIKE CONCAT('%', #{findContent}, '%')
                 OR A.DOC_DESC LIKE CONCAT('%', #{findContent}, '%')
             )
         </if>
@@ -148,6 +152,8 @@
             DOC_FILE_ID
             , CATEGORY_ID
             , SEC_LVL
+            , DOC_TITLE
+            , DOC_LANG
             , DOC_DESC
             , FILE_NAME
             , FILE_PATH
@@ -165,6 +171,8 @@
             #{docFileId, jdbcType=VARCHAR}
             , #{categoryId, jdbcType=VARCHAR}
             , #{secLvl, jdbcType=VARCHAR}
+            , #{docTitle, jdbcType=VARCHAR}
+            , #{docLang, jdbcType=VARCHAR}
             , #{docDesc, jdbcType=VARCHAR}
             , #{fileName, jdbcType=VARCHAR}
             , #{filePath, jdbcType=VARCHAR}
@@ -191,6 +199,8 @@
         UPDATE TB_DOC_FILE
         SET CATEGORY_ID = #{categoryId, jdbcType=VARCHAR}
             , SEC_LVL = #{secLvl, jdbcType=VARCHAR}
+            , DOC_TITLE = #{docTitle, jdbcType=VARCHAR}
+            , DOC_LANG = #{docLang, jdbcType=VARCHAR}
             , DOC_DESC = #{docDesc, jdbcType=VARCHAR}
             , KEYWORDS = #{keywords, jdbcType=VARCHAR}
             , DOC_SRC = #{docSrc, jdbcType=VARCHAR}
@@ -242,6 +252,8 @@
             , URL_ID
             , CATEGORY_ID
             , SEC_LVL
+            , DOC_TITLE
+            , DOC_LANG
             , DOC_DESC
             , FILE_NAME
             , FILE_PATH

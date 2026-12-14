@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +30,7 @@ import kr.teamagent.common.util.KeyGenerate;
 import kr.teamagent.common.util.PropertyUtil;
 import kr.teamagent.common.util.SessionUtil;
 import kr.teamagent.common.util.service.FileVO;
+import kr.teamagent.dataset.service.impl.DatasetServiceImpl;
 import kr.teamagent.repository.service.RepositoryVO;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -55,6 +57,9 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
 
     @Autowired
     private FileServiceImpl fileService;
+
+    @Autowired
+    private DatasetServiceImpl datasetService;
 
     public List<RepositoryVO> selectCategoryList(RepositoryVO searchVO) throws Exception {
         return repositoryDAO.selectCategoryList(searchVO);
@@ -162,6 +167,12 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
             return resultMap;
         }
 
+        // 연결할 데이터셋은 선택값 — 있으면 파일을 올리기 전에 연결 가능 여부부터 검증
+        List<String> datasetIds = dataVO != null && dataVO.getDatasetIdList() != null
+                ? new ArrayList<>(new LinkedHashSet<>(dataVO.getDatasetIdList()))
+                : new ArrayList<>();
+        datasetService.validateAttachableDatasets(datasetIds);
+
         UserVO loginUser = SessionUtil.getUserVO();
         String loginUserId = loginUser != null ? loginUser.getUserId() : null;
 
@@ -207,9 +218,15 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
             }
         }
 
+        List<String> buildDatasetIds = new ArrayList<>();
+        if (!datasetIds.isEmpty() && !savedDocFileIds.isEmpty()) {
+            buildDatasetIds = datasetService.attachDocFilesToDatasets(datasetIds, savedDocFileIds);
+        }
+
         if (successCnt > 0) {
             resultMap.put("successYn", true);
             resultMap.put("successCnt", successCnt);
+            resultMap.put("buildDatasetIdList", buildDatasetIds);
             if (saveTargets.size() == 1) {
                 resultMap.put("docFileId", savedDocFileIds.get(0));
             }
@@ -323,6 +340,21 @@ public class RepositoryServiceImpl extends EgovAbstractServiceImpl {
     }
 
     private void validateFileMeta(RepositoryVO dataVO) {
+        if (StringUtils.isBlank(dataVO.getCategoryId())) {
+            throw new IllegalArgumentException("카테고리는 필수 입력입니다.");
+        }
+        if (StringUtils.isBlank(dataVO.getDocTitle())) {
+            throw new IllegalArgumentException("문서 제목은 필수 입력입니다.");
+        }
+        if (dataVO.getDocTitle().length() > 300) {
+            throw new IllegalArgumentException("문서 제목은 최대 300자까지 입력 가능합니다.");
+        }
+        if (StringUtils.isBlank(dataVO.getDocLang())) {
+            throw new IllegalArgumentException("언어는 필수 입력입니다.");
+        }
+        if (dataVO.getDocLang().length() > 100) {
+            throw new IllegalArgumentException("언어는 최대 100자까지 저장 가능합니다.");
+        }
         String docDesc = StringUtils.defaultString(dataVO.getDocDesc());
         String keywords = StringUtils.defaultString(dataVO.getKeywords());
         String docSrc = StringUtils.defaultString(dataVO.getDocSrc());
