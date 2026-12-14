@@ -17,6 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.google.gson.Gson;
@@ -25,6 +27,7 @@ import com.google.gson.reflect.TypeToken;
 import kr.teamagent.chunkprofile.service.ChunkProfileVO;
 import kr.teamagent.chunkprofile.service.impl.ChunkProfileServiceImpl;
 import kr.teamagent.common.apilog.service.impl.ApiCallLogServiceImpl;
+import kr.teamagent.common.system.service.impl.MenuPermissionServiceImpl;
 import kr.teamagent.common.util.CommonUtil;
 import kr.teamagent.common.util.KeyGenerate;
 import kr.teamagent.common.util.PropertyUtil;
@@ -40,6 +43,11 @@ import okhttp3.RequestBody;
 public class DatasetServiceImpl extends EgovAbstractServiceImpl {
     private static final Logger logger = LoggerFactory.getLogger(DatasetServiceImpl.class);
     private static final ExecutorService DATASET_BUILD_EXECUTOR = Executors.newFixedThreadPool(5);
+    /** TB_DS.DATASET_BUILD_STATUS_CD — 구축 중 / 구축 완료 / 재구축 필요 */
+    private static final String MENU_PATH_DOC_DATASET = "/doc-dataset";
+    private static final String BUILD_STATUS_BUILDING = "002";
+    private static final String BUILD_STATUS_DONE = "003";
+    private static final String BUILD_STATUS_REBUILD = "005";
 
     @Autowired
     private ApiCallLogServiceImpl apiCallLogService;
@@ -52,6 +60,9 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
 
     @Autowired
     private ChunkProfileServiceImpl chunkProfileService;
+
+    @Autowired
+    private MenuPermissionServiceImpl menuPermissionService;
 
     /**
      * 데이터셋 요약 조회
@@ -184,6 +195,105 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
         datasetVO.setChunkOptJson(def.getChunkOptJson());
         datasetVO.setChunkSize(def.getChunkSize());
         datasetVO.setChunkOverlap(def.getChunkOverlap());
+    }
+
+    /**
+     * 저장소 등록 파일을 연결할 수 있는 데이터셋인지 검증 (사용 중이고 구축 중이 아니어야 함)
+     * @param datasetIds 데이터셋 ID 목록
+     * @throws IllegalArgumentException 연결할 수 없는 데이터셋이 있거나 데이터셋 메뉴 기능 권한이 없을 때
+     */
+    public void validateAttachableDatasets(List<String> datasetIds) throws Exception {
+        if (!datasetIds.isEmpty() && !menuPermissionService.canFunc(MENU_PATH_DOC_DATASET)) {
+            throw new IllegalArgumentException("데이터셋 연결 권한이 없습니다.");
+        }
+        for (String datasetId : datasetIds) {
+            DatasetVO searchVO = new DatasetVO();
+            searchVO.setDatasetId(datasetId);
+            DatasetVO ds = datasetDAO.selectDataset(searchVO);
+            if (ds == null || !"Y".equals(ds.getUseYn())) {
+                throw new IllegalArgumentException("사용할 수 없는 데이터셋입니다. (" + datasetId + ")");
+            }
+            if (BUILD_STATUS_BUILDING.equals(ds.getDatasetBuildStatusCd())) {
+                throw new IllegalArgumentException("구축 중인 데이터셋에는 파일을 추가할 수 없습니다. (" + ds.getDsNm() + ")");
+            }
+        }
+    }
+
+    /**
+     * 저장소 등록 파일을 데이터셋에 연결(TB_DS_DOC)한다. 호출부 트랜잭션에 참여한다.
+     * 구축 완료 상태이고 기존 연결 문서가 있는 데이터셋은 구축 중(002)으로 표시하고, 커밋 후 add 구축을 비동기로 시작한다.
+     * 그 외(구축 전·재구축 필요·문서 없음)는 연결만 하며, 이후 화면에서 구축할 때 함께 처리된다.
+     * @param datasetIds 데이터셋 ID 목록
+     * @param docFileIds 새로 등록된 문서 파일 ID 목록
+     * @return 구축을 시작한 데이터셋 ID 목록 (화면이 결과를 확인할 대상)
+     */
+    public List<String> attachDocFilesToDatasets(List<String> datasetIds, List<String> docFileIds) throws Exception {
+        List<String> buildDatasetIds = new ArrayList<>();
+        List<DocIdItem> docItems = new ArrayList<>();
+        for (String docFileId : docFileIds) {
+            DocIdItem item = new DocIdItem();
+            item.setDocFileId(docFileId);
+            docItems.add(item);
+        }
+        for (String datasetId : datasetIds) {
+            DatasetVO searchVO = new DatasetVO();
+            searchVO.setDatasetId(datasetId);
+            DatasetVO ds = datasetDAO.selectDataset(searchVO);
+            boolean hasDocs = !datasetDAO.selectDsDocList(searchVO).isEmpty();
+
+            searchVO.setDocFileIdList(docItems);
+            datasetDAO.saveDsDoc(searchVO);
+
+            if (BUILD_STATUS_DONE.equals(ds.getDatasetBuildStatusCd()) && hasDocs) {
+                // 구축 중 표시는 커밋 전에 해서, 응답을 받은 화면이 바로 상태를 확인해도 구축 중으로 보이게 한다
+                updateBuildStatus(ds, BUILD_STATUS_BUILDING);
+                buildDatasetIds.add(datasetId);
+                Runnable startBuild = () -> DATASET_BUILD_EXECUTOR.execute(() -> runAddBuild(ds, docFileIds));
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            startBuild.run();
+                        }
+                    });
+                } else {
+                    startBuild.run();
+                }
+            }
+        }
+        return buildDatasetIds;
+    }
+
+    /**
+     * 화면 없이 add 구축을 수행한다. 스트림을 끝까지 읽고, 실패하면 재구축 필요로 바꾼다.
+     * 구축 중 표시는 attachDocFilesToDatasets가, 완료 상태는 AI 서버가 갱신한다.
+     */
+    private void runAddBuild(DatasetVO ds, List<String> docFileIds) {
+        String apiUrl = PropertyUtil.getProperty("Globals.dataset.build.apiUrl");
+        boolean success = false;
+        if (CommonUtil.isEmpty(apiUrl)) {
+            logger.warn("dataset build API URL 미설정 - datasetId={}", ds.getDatasetId());
+        } else {
+            success = relayDatasetBuildStream(apiUrl, ds.getDatasetId(), "add", docFileIds, new ArrayList<>(), "N", null);
+        }
+        if (!success) {
+            logger.warn("dataset add build failed - datasetId={}", ds.getDatasetId());
+            try {
+                updateBuildStatus(ds, BUILD_STATUS_REBUILD);
+            } catch (Exception e) {
+                logger.error("dataset build status update failed - datasetId={}", ds.getDatasetId(), e);
+            }
+        }
+    }
+
+    private void updateBuildStatus(DatasetVO ds, String statusCd) throws Exception {
+        DatasetVO statusVO = new DatasetVO();
+        statusVO.setDatasetId(ds.getDatasetId());
+        statusVO.setUseYn(ds.getUseYn());
+        statusVO.setDatasetBuildStatusCd(statusCd);
+        if (datasetDAO.updateDataSetStatus(statusVO) != 1) {
+            logger.warn("dataset build status not updated - datasetId={}, statusCd={}", ds.getDatasetId(), statusCd);
+        }
     }
 
     /**
@@ -435,9 +545,10 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
      * 데이터셋 구축 스트림 중계
      * @param apiUrl API URL
      * @param datasetId 데이터셋 ID
-     * @param emitter SSE emitter
+     * @param emitter SSE emitter (null이면 화면 중계 없이 끝까지 읽기만 한다)
+     * @return done 이벤트까지 오류 없이 끝났으면 true
      */
-    private void relayDatasetBuildStream(String apiUrl, String datasetId, String updateType, List<String> addDocFileIds, List<String> deleteDocFileIds, String vectorDiffYn, SseEmitter emitter) {
+    private boolean relayDatasetBuildStream(String apiUrl, String datasetId, String updateType, List<String> addDocFileIds, List<String> deleteDocFileIds, String vectorDiffYn, SseEmitter emitter) {
         OkHttpClient client = new OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(300, TimeUnit.SECONDS)
@@ -462,13 +573,14 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
 
         // API 호출
         long startMs = System.currentTimeMillis();
+        boolean failed = false;
         try (okhttp3.Response response = client.newCall(request).execute()) {
             if (!response.isSuccessful() || response.body() == null) {
                 // 에러 발생 시 처리
                 int respMs = (int) Math.min(System.currentTimeMillis() - startMs, Integer.MAX_VALUE);
                 apiCallLogService.insertSilently(null, null, apiUrl, "-", "dataset_build", jsonBody, 0, 0, respMs, "N", "HTTP " + response.code(), null);
                 sendSseEvent(emitter, "error", buildErrorData("dataset build API response error: " + response.code()));
-                return;
+                return false;
             }
 
             String currentEvent = null;
@@ -488,12 +600,15 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
                         String data = line.substring(6).trim();
                         // SSE 이벤트 전송
                         if (!sendSseEvent(emitter, eventName, data)) {
-                            return;
+                            return false;
+                        }
+                        if ("error".equals(eventName) || isFailedStatus(data)) {
+                            failed = true;
                         }
                         if ("done".equals(eventName)) {
                             int respMs = (int) Math.min(System.currentTimeMillis() - startMs, Integer.MAX_VALUE);
-                            apiCallLogService.insertSilently(null, null, apiUrl, "-", "dataset_build", jsonBody, 0, 0, respMs, "Y", null, null);
-                            return;
+                            apiCallLogService.insertSilently(null, null, apiUrl, "-", "dataset_build", jsonBody, 0, 0, respMs, failed ? "N" : "Y", failed ? "error event" : null, null);
+                            return !failed;
                         }
                     }
                 }
@@ -504,8 +619,11 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
             logger.error("dataset build stream relay error - datasetId={}", datasetId, e);
             sendSseEvent(emitter, "error", buildErrorData("dataset build stream relay error"));
         } finally {
-            emitter.complete();
+            if (emitter != null) {
+                emitter.complete();
+            }
         }
+        return false;
     }
 
     /**
@@ -516,12 +634,26 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
      * @return 성공 여부
      */
     private boolean sendSseEvent(SseEmitter emitter, String eventName, String data) {
+        if (emitter == null) {
+            return true;
+        }
         try {
             // SSE 이벤트 전송
             emitter.send(SseEmitter.event().name(eventName).data(data));
             return true;
         } catch (Exception e) {
             logger.warn("SSE event send failed - eventName={}, message={}", eventName, e.getMessage());
+            return false;
+        }
+    }
+
+    /** 화면과 같은 기준 — 이벤트 데이터의 status가 error/failed면 실패 */
+    private boolean isFailedStatus(String data) {
+        try {
+            Map<?, ?> parsed = new Gson().fromJson(data, Map.class);
+            Object status = parsed != null ? parsed.get("status") : null;
+            return "error".equals(status) || "failed".equals(status);
+        } catch (com.google.gson.JsonSyntaxException e) {
             return false;
         }
     }
