@@ -221,17 +221,33 @@
 
     <select id="selectUserRoleList" resultType="kr.teamagent.rolemanage.service.RoleManageVO$RoleUserVO">
         /* 사용자별 권한 지정 목록 조회 roleManage.selectUserRoleList */
+        WITH RECURSIVE ORG_PATH AS (
+            SELECT
+                ORG_ID
+                , CAST(ORG_NM AS CHAR(1000)) AS ORG_FULL_NM
+            FROM TB_ORG
+            WHERE PARENT_ORG_ID IS NULL
+            UNION ALL
+            SELECT
+                C.ORG_ID
+                , CONCAT(P.ORG_FULL_NM, ' > ', C.ORG_NM)
+            FROM TB_ORG C
+                INNER JOIN ORG_PATH P
+                    ON C.PARENT_ORG_ID = P.ORG_ID
+        )
         SELECT
             U.USER_ID
             , U.USER_NM
             , U.EMAIL
             , U.ORG_ID
-            , O.ORG_NM
+            , IFNULL(OP.ORG_FULL_NM, O.ORG_NM) AS ORG_NM
             , UR.ROLE_ID
             , R.ROLE_NAME
         FROM TB_USER U
             LEFT JOIN TB_ORG O
                 ON O.ORG_ID = U.ORG_ID
+            LEFT JOIN ORG_PATH OP
+                ON OP.ORG_ID = U.ORG_ID
             LEFT JOIN TB_USER_ROLE UR
                 ON UR.USER_ID = U.USER_ID
             LEFT JOIN TB_ROLE_GRP R
