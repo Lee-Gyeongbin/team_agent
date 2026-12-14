@@ -10,7 +10,8 @@
         SELECT C.ANSR_ID AS COMMENT_ID, C.IDEA_ID, NULLIF(C.UP_ANSR_ID, '') AS PARENT_ID,
                C.CONTENT, C.ANSR_USER_ID AS CREATE_ID, C.DEPTH, C.SORT_ORD,
                U.USER_NM AS CREATE_NM, U.PROFILE_IMG_PATH,
-               DATE_FORMAT(C.CREATE_DT, '%Y-%m-%d %H:%i:%s') AS CREATE_DT
+               DATE_FORMAT(C.CREATE_DT, '%Y-%m-%d %H:%i:%s') AS CREATE_DT,
+               DATE_FORMAT(C.MODIFY_DT, '%Y-%m-%d %H:%i:%s') AS MODIFY_DT
         FROM tb_idea_ansr C
         JOIN TB_IDEA I ON I.IDEA_ID = C.IDEA_ID AND I.USE_YN = 'Y'
         LEFT JOIN TB_USER U ON U.USER_ID = C.ANSR_USER_ID
