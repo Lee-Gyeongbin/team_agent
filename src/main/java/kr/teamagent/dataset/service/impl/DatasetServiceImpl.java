@@ -150,14 +150,12 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
         int result = 0;
         String mode = "insert";
         
-        DatasetVO saved = null;
         if (datasetVO.getDatasetId() == null || datasetVO.getDatasetId().trim().isEmpty()) {
             datasetVO.setDatasetId(keyGenerate.generateTableKey("DS", "TB_DS", "DATASET_ID"));
         }else {
             mode = "update";
-            saved = datasetDAO.selectDataset(datasetVO);
         }
-        applyChunkSetting(datasetVO, saved);
+        applyChunkSetting(datasetVO);
         // 데이터셋 관련 저장
         result += datasetDAO.saveDataset(datasetVO);
 
@@ -177,20 +175,11 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
 
     /**
      * 청킹 설정 결정 — 화면에서 넘어온 청킹 값은 쓰지 않는다 (데이터셋 모달에서 청킹 옵션 제거).
-     * - 새 데이터셋·전환된 데이터셋('Y'): 기본 프로파일 값을 TB_DS 청킹 컬럼에 복사 (실제 청킹은 문서별 프로파일)
-     * - 전환 전 데이터셋('N'): 저장된 청킹 값을 그대로 유지. 전체 재구축(init) 때 'Y'로 전환된다
+     * 모든 데이터셋은 문서별 청킹 프로파일(업로드 시 판정, TB_DOC_FILE.CHUNK_PROF_ID)로 구축된다.
+     * TB_DS 청킹 컬럼에는 기본 프로파일 값을 복사해 둔다 — 프로파일·기본 프로파일이 모두 없을 때 RAG 가 쓰는 대체 설정.
      */
-    private void applyChunkSetting(DatasetVO datasetVO, DatasetVO saved) throws Exception {
-        if (saved != null && !"Y".equals(saved.getChunkProfUseYn())) {
-            datasetVO.setChunkProfUseYn("N");
-            datasetVO.setChunkAlgoCd(saved.getChunkAlgoCd());
-            datasetVO.setChunkOptJson(saved.getChunkOptJson());
-            datasetVO.setChunkSize(saved.getChunkSize());
-            datasetVO.setChunkOverlap(saved.getChunkOverlap());
-            return;
-        }
+    private void applyChunkSetting(DatasetVO datasetVO) throws Exception {
         ChunkProfileVO def = chunkProfileService.selectDefaultChunkProfile();
-        datasetVO.setChunkProfUseYn("Y");
         datasetVO.setChunkAlgoCd(def.getChunkAlgoCd());
         datasetVO.setChunkOptJson(def.getChunkOptJson());
         datasetVO.setChunkSize(def.getChunkSize());
@@ -569,23 +558,6 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
             emitter.complete();
             return emitter;
         }
-        // 전체 재구축(init)이면 청킹 프로파일 방식으로 전환한다 (전환 전 'N' 데이터셋만 해당).
-        // add·replace_all·delete_some 은 일부 문서만 다시 넣으므로 전환하지 않는다 — 한 데이터셋 안에 청킹 방식이 섞이지 않게
-        if ("init".equals(updateType)) {
-            try {
-                DatasetVO convertVO = new DatasetVO();
-                convertVO.setDatasetId(datasetId);
-                if (datasetDAO.convertDatasetToChunkProfile(convertVO) > 0) {
-                    logger.info("dataset converted to chunk profile - datasetId={}", datasetId);
-                }
-            } catch (Exception e) {
-                logger.error("dataset chunk profile convert failed - datasetId={}", datasetId, e);
-                sendSseEvent(emitter, "error", buildErrorData("청킹 프로파일 전환에 실패했습니다."));
-                emitter.complete();
-                return emitter;
-            }
-        }
-
         emitter.onTimeout(() -> {
             logger.warn("dataset build SSE timeout - datasetId={}", datasetId);
             sendSseEvent(emitter, "error", buildErrorData("dataset build stream timeout"));
