@@ -311,5 +311,12 @@
         WHERE COMP_ID = #{compId}
     </select>
 
+    <select id="countUserByEmail" parameterType="userVO" resultType="int">
+        /* 이메일 중복 건수 조회 login.countUserByEmail */
+        SELECT COUNT(*)
+        FROM TB_USER
+        WHERE EMAIL = #{email}
+    </select>
+
 
 </mapper>
