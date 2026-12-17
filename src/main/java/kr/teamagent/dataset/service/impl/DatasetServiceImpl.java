@@ -48,6 +48,11 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
     private static final String BUILD_STATUS_BUILDING = "002";
     private static final String BUILD_STATUS_DONE = "003";
     private static final String BUILD_STATUS_REBUILD = "005";
+    /** TB_DS.CHUNK_MODE_CD — 문서별 프로파일 청킹 / LLM 청킹 */
+    private static final String CHUNK_MODE_PROFILE = "PROFILE";
+    private static final String CHUNK_MODE_LLM = "LLM";
+    /** LLM 청킹은 RAG 구현 전까지 저장을 막는다 — RAG 반영 후 프론트 LLM_CHUNK_ENABLED 와 함께 true 로 바꾼다 */
+    private static final boolean LLM_CHUNK_ENABLED = false;
 
     @Autowired
     private ApiCallLogServiceImpl apiCallLogService;
@@ -156,6 +161,7 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
             mode = "update";
         }
         applyChunkSetting(datasetVO);
+        applyChunkMode(datasetVO);
         // 데이터셋 관련 저장
         result += datasetDAO.saveDataset(datasetVO);
 
@@ -184,6 +190,27 @@ public class DatasetServiceImpl extends EgovAbstractServiceImpl {
         datasetVO.setChunkOptJson(def.getChunkOptJson());
         datasetVO.setChunkSize(def.getChunkSize());
         datasetVO.setChunkOverlap(def.getChunkOverlap());
+    }
+
+    /**
+     * 청킹 방식 검증 — 비어 있으면 null 로 두어 SQL 에서 등록은 PROFILE, 수정은 기존 값 유지.
+     * LLM 청킹은 RAG 구현 전까지 저장할 수 없다.
+     * @throws IllegalArgumentException 지원하지 않는 방식이거나 LLM 청킹이 아직 열리지 않았을 때
+     */
+    private void applyChunkMode(DatasetVO datasetVO) {
+        String mode = datasetVO.getChunkModeCd();
+        if (mode == null || mode.trim().isEmpty()) {
+            datasetVO.setChunkModeCd(null);
+            return;
+        }
+        mode = mode.trim().toUpperCase();
+        if (!CHUNK_MODE_PROFILE.equals(mode) && !CHUNK_MODE_LLM.equals(mode)) {
+            throw new IllegalArgumentException("지원하지 않는 청킹 방식입니다. (" + mode + ")");
+        }
+        if (CHUNK_MODE_LLM.equals(mode) && !LLM_CHUNK_ENABLED) {
+            throw new IllegalArgumentException("LLM 청킹은 준비 중입니다.");
+        }
+        datasetVO.setChunkModeCd(mode);
     }
 
     /**
