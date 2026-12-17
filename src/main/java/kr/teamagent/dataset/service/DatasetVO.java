@@ -46,8 +46,8 @@ public class DatasetVO {
     private String specChrRmYn;
     private String singleCellText;
     private String chunkOptJson;
-    /** 청킹 프로파일 사용 여부. Y = 문서별 프로파일로 청킹, N = 이 데이터셋의 청킹 설정(전환 전) */
-    private String chunkProfUseYn;
+    /** 청킹 방식 TB_DS.CHUNK_MODE_CD — PROFILE: 문서별 프로파일, LLM: LLM 청킹 */
+    private String chunkModeCd;
     
     private String htmlRmYn;
     private String stopwordRmYn;

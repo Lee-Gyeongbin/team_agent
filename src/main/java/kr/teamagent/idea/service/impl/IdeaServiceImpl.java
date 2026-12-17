@@ -4,11 +4,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,17 +20,17 @@ import com.amazonaws.SdkClientException;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 
+import kr.teamagent.common.system.service.impl.BoardMentionService;
 import kr.teamagent.common.system.service.impl.FileServiceImpl;
 import kr.teamagent.common.util.CommonUtil;
 import kr.teamagent.common.util.KeyGenerate;
 import kr.teamagent.common.util.PropertyUtil;
 import kr.teamagent.common.util.SessionUtil;
-import kr.teamagent.idea.service.IdeaVO;
-import kr.teamagent.idea.service.IdeaVO.IdeaCommentVO;
-import kr.teamagent.idea.service.IdeaVO.IdeaCodeVO;
 import kr.teamagent.common.util.service.FileVO;
+import kr.teamagent.idea.service.IdeaVO;
+import kr.teamagent.idea.service.IdeaVO.IdeaCodeVO;
+import kr.teamagent.idea.service.IdeaVO.IdeaCommentVO;
 import kr.teamagent.idea.service.IdeaVO.IdeaFileVO;
-import kr.teamagent.inq.service.impl.BoardMentionService;
 
 /**
  * 아이디어 / 아이디어 관리 (TB_IDEA · TB_IDEA_LIKE · TB_IDEA_FILE)
@@ -40,7 +39,7 @@ import kr.teamagent.inq.service.impl.BoardMentionService;
  * - 관리자: 진행상태·코멘트 저장, 모든 글 삭제
  * - 이 프로젝트는 @Transactional이 동작하지 않으므로(tx:annotation-driven 미사용) 여러 건 저장은 transactionTemplate으로 묶고,
  *   S3 파일은 DB 실패 시 업로드분을 지우고, 삭제는 커밋 후에 지운다
- *   (메뉴 권한(TB_ROLE_MENU) 검사는 권한관리 연동 시 추가)
+ * - 메뉴 권한(TB_ROLE_MENU) 검사는 권한관리 연동 시 추가
  */
 @Service
 public class IdeaServiceImpl extends EgovAbstractServiceImpl {
@@ -152,12 +151,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
     public void saveComment(IdeaCommentVO comment) {
         // 본문만 받는다 — 답글의 답글 앞 대댓글 표시(@이름(아이디))는 서버가 붙이므로, 본문 안의 언급만 멘션이다
         String content = CommonUtil.nullToBlank(comment.getContent()).trim();
-        // Older clients submit plain text. Store it as escaped HTML without reinterpreting tags.
+        // 예전 클라이언트는 평문을 보낸다 — 태그를 해석하지 않고 이스케이프한 HTML로 저장한다
         String html = comment.isRichText() ? content : plainCommentHtml(content);
-        if (!hasRichTextContent(html)) {
-            throw new IllegalArgumentException("댓글 내용을 입력해 주세요.");
-        }
-        String commentText = Jsoup.parseBodyFragment(html).body().wholeText();
+        String commentText = BoardMentionService.htmlText(html);
         if (commentText.codePointCount(0, commentText.length()) > MAX_COMMENT_LENGTH) {
             throw new IllegalArgumentException("댓글과 답글은 최대 3,000자까지 입력할 수 있습니다.");
         }
@@ -166,47 +162,56 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         inTransaction(() -> {
             lockCommentIdea(comment);
             List<IdeaCommentVO> comments = ideaDAO.selectComments(comment.getIdeaId());
-            if (!CommonUtil.isEmpty(comment.getCommentId())) {
-                IdeaCommentVO previous = comments.stream()
-                        .filter(row -> comment.getCommentId().equals(row.getCommentId()))
-                        .findFirst().orElse(null);
-                String marker = replyMarker(comments, previous == null ? null : previous.getParentId());
-                String previousText = previous == null ? "" : BoardMentionService.htmlText(previous.getContent());
-                if (!marker.isEmpty() && previousText.startsWith(marker)) {
-                    previousText = previousText.substring(marker.length());
-                }
-                comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, marker));
-                if (ideaDAO.updateComment(comment) == 0) {
-                    throw new IllegalArgumentException("본인이 작성한 댓글만 수정할 수 있습니다.");
-                }
-                boardMentionService.notifyNewMentions(commentText, previousText, comment.getCommentId(), null);
-                return;
-            }
-            IdeaCommentVO parent = null;
-            if (CommonUtil.isEmpty(comment.getParentId())) {
-                comment.setParentId(null);
-                comment.setDepth(1);
+            if (CommonUtil.isEmpty(comment.getCommentId())) {
+                insertCommentData(comment, comments, html, commentText);
             } else {
-                parent = comments.stream()
-                        .filter(row -> row.getCommentId().equals(comment.getParentId()))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalArgumentException("답글을 달 댓글을 찾을 수 없습니다."));
-                comment.setDepth(Math.min(parent.getDepth() + 1, COMMENT_MAX_DEPTH));
-            }
-            comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, replyMarker(comments, comment.getParentId())));
-            int lastSortOrder = comments.stream()
-                    .filter(row -> java.util.Objects.equals(row.getParentId(), comment.getParentId()))
-                    .mapToInt(IdeaCommentVO::getSortOrd)
-                    .max().orElse(0);
-            comment.setSortOrd(lastSortOrder + 1);
-            comment.setCommentId(CommonUtil.generateTableKey(COMMENT_ID_PREFIX, ideaDAO.selectMaxCommentId(COMMENT_ID_PREFIX)));
-            ideaDAO.insertComment(comment);
-            // 멘션 알림은 본문 안의 언급만, 상위 댓글 작성자에게는 답글 알림
-            boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
-            if (parent != null) {
-                boardMentionService.notifyIdeaReply(commentText, parent.getCreateId(), comment.getCommentId());
+                updateCommentData(comment, comments, html, commentText);
             }
         });
+    }
+
+    /** 댓글 수정 — 본인 댓글만, 새로 멘션된 사용자에게만 알림 */
+    private void updateCommentData(IdeaCommentVO comment, List<IdeaCommentVO> comments, String html, String commentText) throws Exception {
+        IdeaCommentVO previous = comments.stream()
+                .filter(row -> comment.getCommentId().equals(row.getCommentId()))
+                .findFirst().orElse(null);
+        String marker = replyMarker(comments, previous == null ? null : previous.getParentId());
+        String previousText = previous == null ? "" : BoardMentionService.htmlText(previous.getContent());
+        if (!marker.isEmpty() && previousText.startsWith(marker)) {
+            previousText = previousText.substring(marker.length());
+        }
+        comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, marker));
+        if (ideaDAO.updateComment(comment) == 0) {
+            throw new IllegalArgumentException("본인이 작성한 댓글만 수정할 수 있습니다.");
+        }
+        boardMentionService.notifyNewMentions(commentText, previousText, comment.getCommentId(), null);
+    }
+
+    /** 댓글·답글 등록 — 멘션 알림은 본문 안의 언급만, 상위 댓글 작성자에게는 답글 알림 */
+    private void insertCommentData(IdeaCommentVO comment, List<IdeaCommentVO> comments, String html, String commentText) throws Exception {
+        IdeaCommentVO parent = null;
+        if (CommonUtil.isEmpty(comment.getParentId())) {
+            comment.setParentId(null);
+            comment.setDepth(1);
+        } else {
+            parent = comments.stream()
+                    .filter(row -> row.getCommentId().equals(comment.getParentId()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("답글을 달 댓글을 찾을 수 없습니다."));
+            comment.setDepth(Math.min(parent.getDepth() + 1, COMMENT_MAX_DEPTH));
+        }
+        comment.setContent(COMMENT_HTML_PREFIX + withReplyMarker(html, replyMarker(comments, comment.getParentId())));
+        int lastSortOrder = comments.stream()
+                .filter(row -> Objects.equals(row.getParentId(), comment.getParentId()))
+                .mapToInt(IdeaCommentVO::getSortOrd)
+                .max().orElse(0);
+        comment.setSortOrd(lastSortOrder + 1);
+        comment.setCommentId(CommonUtil.generateTableKey(COMMENT_ID_PREFIX, ideaDAO.selectMaxCommentId(COMMENT_ID_PREFIX)));
+        ideaDAO.insertComment(comment);
+        boardMentionService.notifyNewMentions(commentText, "", comment.getCommentId(), null);
+        if (parent != null) {
+            boardMentionService.notifyIdeaReply(commentText, parent.getCreateId(), comment.getCommentId());
+        }
     }
 
     /**
@@ -235,12 +240,6 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
 
     private String plainCommentHtml(String content) {
         return "<p>" + HtmlUtils.htmlEscape(content).replaceAll("\\r\\n?|\\n", "<br>") + "</p>";
-    }
-
-    /** 에디터 빈 값(&lt;p&gt;&lt;/p&gt; 등) 검사 — 텍스트·이미지·표 셀 중 하나라도 있으면 내용 있음 */
-    public static boolean hasRichTextContent(String html) {
-        Document document = Jsoup.parseBodyFragment(html);
-        return !document.text().isBlank() || !document.select("img[src], table tr > th, table tr > td").isEmpty();
     }
 
     public void deleteComment(IdeaCommentVO comment) {
@@ -381,13 +380,9 @@ public class IdeaServiceImpl extends EgovAbstractServiceImpl {
         return saved;
     }
 
+    /** 작성자 본인 글만 확인 */
     private IdeaVO selectIdeaForWrite(String ideaId, String userId) throws Exception {
-        IdeaVO param = new IdeaVO();
-        param.setIdeaId(ideaId);
-        IdeaVO saved = CommonUtil.isEmpty(ideaId) ? null : ideaDAO.selectIdeaDetail(param);
-        if (saved == null) {
-            throw new IllegalArgumentException("아이디어를 찾을 수 없습니다.");
-        }
+        IdeaVO saved = selectIdeaForAdmin(ideaId);
         if (!saved.getCreateId().equals(userId)) {
             throw new IllegalArgumentException("본인이 작성한 글만 수정·삭제할 수 있습니다.");
         }

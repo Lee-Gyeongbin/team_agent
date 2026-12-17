@@ -27,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import kr.teamagent.common.exception.DuplicateEmailException;
 import kr.teamagent.common.exception.DuplicateUserIdException;
+import kr.teamagent.common.security.service.impl.LoginServiceImpl;
 import kr.teamagent.common.util.CommonUtil;
 import kr.teamagent.common.util.ExcelUtil;
 import kr.teamagent.common.util.SessionUtil;
@@ -90,6 +91,9 @@ public class UserManageServiceImpl extends EgovAbstractServiceImpl {
 
     @Autowired
     private RoleManageServiceImpl roleManageService;
+
+    @Autowired
+    private LoginServiceImpl loginService;
 
     @SuppressWarnings("deprecation")
     private final StandardPasswordEncoder passwordEncoder = new StandardPasswordEncoder();
@@ -360,17 +364,6 @@ public class UserManageServiceImpl extends EgovAbstractServiceImpl {
     }
 
     /**
-     * 생성 시 동일 이메일이 이미 존재하는지 여부
-     * @param email 생성하려는 이메일
-     * @return true면 중복
-     */
-    public boolean isDuplicateEmailForInsert(String email) throws Exception {
-        UserManageVO vo = new UserManageVO();
-        vo.setEmail(email);
-        return userManageDAO.countUserByEmail(vo) > 0;
-    }
-
-    /**
      * 수정 시 동일 이메일을 다른 사용자가 사용 중인지 여부
      * @param userId 이메일을 변경하려는 사용자 ID
      * @param email 수정하려는 이메일
@@ -397,7 +390,7 @@ public class UserManageServiceImpl extends EgovAbstractServiceImpl {
         }
 
         String email = userManageVO.getEmail();
-        if (email != null && !email.isEmpty() && isDuplicateEmailForInsert(email)) {
+        if (email != null && !email.isEmpty() && loginService.isDuplicateEmailForInsert(email)) {
             throw new DuplicateEmailException();
         }
 

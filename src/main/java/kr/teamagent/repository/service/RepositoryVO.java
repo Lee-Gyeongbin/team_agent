@@ -36,6 +36,8 @@ public class RepositoryVO {
     private String fileCnt;
     /** 문서 제목 */
     private String docTitle;
+    /** 문서 언어 (ko/en 등, 필수) */
+    private String docLang;
     /** 작성자 */
     private String author;
     /** 보안 레벨 */
@@ -70,6 +72,8 @@ public class RepositoryVO {
     private Integer activeDsCnt;
     /** 연결 데이터셋명 */
     private String dsNm;
+    /** 연결 데이터셋 ID (쉼표 구분) */
+    private String dsIds;
 
     /** 청킹 프로파일 배정 (TB_DOC_FILE.CHUNK_PROF_ID). null = 아직 판정 안 됨 */
     private String chunkProfId;
@@ -108,6 +112,8 @@ public class RepositoryVO {
     private Boolean urlIdNotNull;
     /** 파일 라이브러리 저장 요청 목록 (배치) */
     private List<RepositoryVO> dataList;
+    /** 등록 파일을 연결할 데이터셋 ID 목록 (선택) */
+    private List<String> datasetIdList;
 
     /** 파일 라이브러리 목록 페이징 (선택) */
     private Integer page;

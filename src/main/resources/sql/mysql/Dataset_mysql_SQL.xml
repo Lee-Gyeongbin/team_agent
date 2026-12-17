@@ -46,7 +46,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
-            D.CHUNK_PROF_USE_YN,
+            D.CHUNK_MODE_CD,
             COALESCE(DOC_CNT.DOC_CNT, 0) AS DOC_CNT,
             COALESCE(URL_CNT.URL_CNT, 0) AS URL_CNT,
 
@@ -103,7 +103,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
-            D.CHUNK_PROF_USE_YN,
+            D.CHUNK_MODE_CD,
             D.DATASET_BUILD_STATUS_CD,
             D.EMBED_MODEL_CD,
             D.VECTOR_DB_CD,
@@ -168,7 +168,7 @@
            둘 다 포함하여 데이터셋 소스로 사용 가능 */
         SELECT
             A.DOC_FILE_ID
-            , A.FILE_NAME AS DOC_TITLE
+            , COALESCE(NULLIF(A.DOC_TITLE, ''), A.FILE_NAME) AS DOC_TITLE
             , A.CATEGORY_ID
             , A.SEC_LVL
             , A.DOC_DESC AS CONTENT
@@ -215,6 +215,7 @@
             , VERSION
             , CHUNK_ALGO_CD
             , CHUNK_OPT_JSON
+            , CHUNK_MODE_CD
             , CHUNK_SIZE
             , CHUNK_OVERLAP
             , DATASET_BUILD_STATUS_CD
@@ -223,7 +224,6 @@
             , CHUNK_CNT
             , SRCH_QUAL
             , USE_YN
-            , CHUNK_PROF_USE_YN
             , CREATE_DT
             , MODIFY_DT
         ) VALUES (
@@ -233,6 +233,7 @@
             , #{version, jdbcType=VARCHAR}
             , #{chunkAlgoCd, jdbcType=VARCHAR}
             , #{chunkOptJson, jdbcType=VARCHAR}
+            , IFNULL(#{chunkModeCd, jdbcType=VARCHAR}, 'PROFILE')
             , #{chunkSize, jdbcType=INTEGER}
             , #{chunkOverlap, jdbcType=INTEGER}
             , #{datasetBuildStatusCd, jdbcType=VARCHAR}
@@ -241,17 +242,17 @@
             , #{chunkCnt, jdbcType=INTEGER}
             , #{srchQual, jdbcType=DECIMAL}
             , #{useYn, jdbcType=VARCHAR}
-            , IFNULL(#{chunkProfUseYn, jdbcType=CHAR}, 'N')
             , NOW()
             , NOW()
         )
-        /* CHUNK_PROF_USE_YN 은 수정 시 바꾸지 않는다 — 전환은 전체 재구축(init) 때 convertDatasetToChunkProfile 로만 */
         ON DUPLICATE KEY UPDATE
             DS_NM = VALUES(DS_NM)
             , DESCRIPTION = VALUES(DESCRIPTION)
             , VERSION = VALUES(VERSION)
             , CHUNK_ALGO_CD = VALUES(CHUNK_ALGO_CD)
             , CHUNK_OPT_JSON = VALUES(CHUNK_OPT_JSON)
+            /* 청킹 방식은 값이 넘어왔을 때만 바꾼다 (없으면 기존 값 유지) */
+            , CHUNK_MODE_CD = IFNULL(#{chunkModeCd, jdbcType=VARCHAR}, CHUNK_MODE_CD)
             , CHUNK_SIZE = VALUES(CHUNK_SIZE)
             , CHUNK_OVERLAP = VALUES(CHUNK_OVERLAP)
             , EMBED_MODEL_CD = VALUES(EMBED_MODEL_CD)
@@ -305,6 +306,16 @@
         WHERE DATASET_ID = #{datasetId}
     </delete>
 
+    <delete id="deleteDsDocByDocFile" parameterType="datasetVO">
+        /* 데이터셋 매핑 문서 일부 삭제 dataset.deleteDsDocByDocFile */
+        DELETE FROM TB_DS_DOC
+        WHERE DATASET_ID = #{datasetId}
+        AND DOC_FILE_ID IN
+        <foreach collection="docFileIdList" item="item" open="(" separator="," close=")">
+            #{item.docFileId}
+        </foreach>
+    </delete>
+
     <insert id="saveDsDoc" parameterType="datasetVO">
         /* 데이터셋 매핑 문서 저장 dataset.saveDsDoc */
         INSERT INTO TB_DS_DOC
@@ -332,22 +343,6 @@
         </foreach>
         AND D.USE_YN = 'Y'
     </insert>
-
-    <update id="convertDatasetToChunkProfile" parameterType="datasetVO">
-        /* 전체 재구축(init) 시 청킹 프로파일 방식으로 전환 dataset.convertDatasetToChunkProfile
-           청킹 컬럼은 기본 프로파일 값으로 맞춘다(문서별 청킹은 RAG 가 TB_DOC_FILE.CHUNK_PROF_ID 로 한다) */
-        UPDATE TB_DS D
-        JOIN TB_CHUNK_PROF P
-            ON P.DEFAULT_YN = 'Y'
-        SET D.CHUNK_PROF_USE_YN = 'Y'
-            , D.CHUNK_ALGO_CD = P.CHUNK_ALGO_CD
-            , D.CHUNK_OPT_JSON = CAST(P.CHUNK_OPT_JSON AS CHAR)
-            , D.CHUNK_SIZE = P.CHUNK_SIZE
-            , D.CHUNK_OVERLAP = P.CHUNK_OVERLAP
-            , D.MODIFY_DT = NOW()
-        WHERE D.DATASET_ID = #{datasetId}
-          AND D.CHUNK_PROF_USE_YN = 'N'
-    </update>
 
     <update id="updateDataSetStatus">
         /* 데이터셋 useYn, datasetBuildStatusCd 수정 dataset.updateDataSetStatus */

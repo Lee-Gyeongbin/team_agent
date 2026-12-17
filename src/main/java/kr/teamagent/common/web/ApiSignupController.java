@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import kr.teamagent.common.exception.DuplicateEmailException;
 import kr.teamagent.common.exception.DuplicateUserIdException;
 import kr.teamagent.common.security.service.UserVO;
 import kr.teamagent.common.security.service.impl.LoginServiceImpl;
@@ -99,6 +100,11 @@ public class ApiSignupController {
         } catch (DuplicateUserIdException e) {
             result.put("success", false);
             result.put("errorType", "duplicateUserId");
+            result.put("message", e.getMessage());
+            return ResponseEntity.ok(result);
+        } catch (DuplicateEmailException e) {
+            result.put("success", false);
+            result.put("errorType", "duplicateEmail");
             result.put("message", e.getMessage());
             return ResponseEntity.ok(result);
         } catch (Exception e) {

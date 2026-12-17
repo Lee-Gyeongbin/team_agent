@@ -1,6 +1,8 @@
-package kr.teamagent.inq.service.impl;
+package kr.teamagent.common.system.service.impl;
 
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -10,10 +12,11 @@ import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
 
 import kr.teamagent.common.CommonVO;
-import kr.teamagent.common.system.service.impl.CommonServiceImpl;
 import kr.teamagent.common.util.SessionUtil;
 import kr.teamagent.inq.service.InqVO;
+import kr.teamagent.inq.service.impl.InqDAO;
 
+/** 아이디어·문의하기 댓글 멘션 — 멘션 대상 조회와 멘션·답글 알림 발송 */
 @Service
 public class BoardMentionService {
     private static final Pattern MENTION = Pattern.compile(
@@ -92,7 +95,7 @@ public class BoardMentionService {
      * 멘션 알림 유형 — 공통코드 NF000001의 ID(아이디어) / IM(문의하기 관리) / II(문의하기)만 쓴다.
      * 문의 멘션은 받는 사람이 문의하기 관리 화면을 볼 수 있으면 IM, 아니면 II로 보내 상세보기가 열리는 화면으로 이동시킨다.
      */
-    private static String notifyTyCd(InqVO inquiry, java.util.Map<String, String> recipient) {
+    private static String notifyTyCd(InqVO inquiry, Map<String, String> recipient) {
         if (inquiry == null) {
             return NOTIFY_TY_IDEA;
         }
@@ -100,15 +103,15 @@ public class BoardMentionService {
     }
 
     /** 멘션 선택 목록 — 알림 대상과 같되, 자기 자신은 멘션할 이유가 없으므로 뺀다 (권한 정보는 내려주지 않는다) */
-    public java.util.List<java.util.Map<String, String>> selectMentionCandidates(InqVO inquiry) throws Exception {
+    public List<Map<String, String>> selectMentionCandidates(InqVO inquiry) throws Exception {
         String userId = SessionUtil.getUserId();
         return selectRecipients(inquiry).stream()
                 .filter(user -> !userId.equals(user.get("createUserId")))
-                .map(user -> java.util.Map.of("createUserId", user.get("createUserId"), "userNm", String.valueOf(user.getOrDefault("userNm", ""))))
+                .map(user -> Map.of("createUserId", user.get("createUserId"), "userNm", String.valueOf(user.getOrDefault("userNm", ""))))
                 .collect(Collectors.toList());
     }
 
-    public java.util.List<java.util.Map<String, String>> selectRecipients(InqVO inquiry) throws Exception {
+    private List<Map<String, String>> selectRecipients(InqVO inquiry) throws Exception {
         if (inquiry == null) {
             return inqDAO.selectBoardMentionRecipients("/idea", null, false);
         }

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 import org.egovframe.rte.psl.dataaccess.util.EgovMap;
+import kr.teamagent.common.exception.DuplicateEmailException;
 import kr.teamagent.common.exception.DuplicateUserIdException;
 import kr.teamagent.common.security.service.AccessLoginVO;
 import kr.teamagent.common.security.service.UserVO;
@@ -121,9 +122,21 @@ public class LoginServiceImpl extends EgovAbstractServiceImpl {
 	}
 
 	/**
+	 * 생성 시 동일 이메일이 이미 존재하는지 여부 (회원가입·사용자관리 공용)
+	 * @param email 생성하려는 이메일
+	 * @return true면 중복
+	 */
+	public boolean isDuplicateEmailForInsert(String email) throws Exception {
+		UserVO vo = new UserVO();
+		vo.setEmail(email);
+		return loginDAO.countUserByEmail(vo) > 0;
+	}
+
+	/**
 	 * 회원가입 - 신규 사용자 등록
 	 * @param user UserVO (userId, userNm, passwd(암호화됨), email, phone, orgId, compId, dbId, masterDbId 필수)
 	 * @throws DuplicateUserIdException 이미 존재하는 userId인 경우
+	 * @throws DuplicateEmailException 이미 가입된 이메일인 경우
 	 * @throws Exception
 	 */
 	@Transactional(rollbackFor = Exception.class)
@@ -131,6 +144,9 @@ public class LoginServiceImpl extends EgovAbstractServiceImpl {
 		UserVO existing = loginDAO.selectUser(user);
 		if (existing != null) {
 			throw new DuplicateUserIdException("이미 존재하는 아이디입니다.");
+		}
+		if (isDuplicateEmailForInsert(user.getEmail())) {
+			throw new DuplicateEmailException();
 		}
 		int rows = loginDAO.insertUser(user);
 		if (rows != 1) {

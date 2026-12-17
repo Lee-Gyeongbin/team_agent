@@ -15,6 +15,10 @@ public class InqDAO extends EgovComAbstractDAO {
         selectOne("inq.lockInqForAnswerSave", inqId);
     }
 
+    public String selectMaxInqAnsrId(String prefix) throws Exception {
+        return selectOne("inq.selectMaxInqAnsrId", prefix);
+    }
+
     public List<Map<String, String>> selectBoardMentionRecipients(String menuPath, String inquiryOwnerId, boolean publicInquiry) throws Exception {
         Map<String, Object> filters = new java.util.HashMap<>();
         filters.put("menuPath", menuPath);
