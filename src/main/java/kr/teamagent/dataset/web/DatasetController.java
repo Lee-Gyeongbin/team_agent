@@ -107,7 +107,11 @@ public class DatasetController extends BaseController {
     @ResponseBody
     public ModelAndView save(@RequestBody DatasetVO datasetVO) throws Exception {
         HashMap<String, Object> resultMap = new HashMap<>();
-        resultMap.put("data", docDatasetService.saveDataset(datasetVO));
+        try {
+            resultMap.put("data", docDatasetService.saveDataset(datasetVO));
+        } catch (IllegalArgumentException e) {
+            return makeFailJsonData(e.getMessage());
+        }
         resultMap.put("datasetId", datasetVO.getDatasetId());
         return new ModelAndView("jsonView", resultMap);
     }

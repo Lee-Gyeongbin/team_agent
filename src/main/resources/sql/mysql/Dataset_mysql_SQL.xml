@@ -46,6 +46,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
+            D.CHUNK_MODE_CD,
             COALESCE(DOC_CNT.DOC_CNT, 0) AS DOC_CNT,
             COALESCE(URL_CNT.URL_CNT, 0) AS URL_CNT,
 
@@ -102,6 +103,7 @@
             D.CHUNK_SIZE,
             D.CHUNK_OVERLAP,
             D.CHUNK_OPT_JSON,
+            D.CHUNK_MODE_CD,
             D.DATASET_BUILD_STATUS_CD,
             D.EMBED_MODEL_CD,
             D.VECTOR_DB_CD,
@@ -213,6 +215,7 @@
             , VERSION
             , CHUNK_ALGO_CD
             , CHUNK_OPT_JSON
+            , CHUNK_MODE_CD
             , CHUNK_SIZE
             , CHUNK_OVERLAP
             , DATASET_BUILD_STATUS_CD
@@ -230,6 +233,7 @@
             , #{version, jdbcType=VARCHAR}
             , #{chunkAlgoCd, jdbcType=VARCHAR}
             , #{chunkOptJson, jdbcType=VARCHAR}
+            , IFNULL(#{chunkModeCd, jdbcType=VARCHAR}, 'PROFILE')
             , #{chunkSize, jdbcType=INTEGER}
             , #{chunkOverlap, jdbcType=INTEGER}
             , #{datasetBuildStatusCd, jdbcType=VARCHAR}
@@ -247,6 +251,8 @@
             , VERSION = VALUES(VERSION)
             , CHUNK_ALGO_CD = VALUES(CHUNK_ALGO_CD)
             , CHUNK_OPT_JSON = VALUES(CHUNK_OPT_JSON)
+            /* 청킹 방식은 값이 넘어왔을 때만 바꾼다 (없으면 기존 값 유지) */
+            , CHUNK_MODE_CD = IFNULL(#{chunkModeCd, jdbcType=VARCHAR}, CHUNK_MODE_CD)
             , CHUNK_SIZE = VALUES(CHUNK_SIZE)
             , CHUNK_OVERLAP = VALUES(CHUNK_OVERLAP)
             , EMBED_MODEL_CD = VALUES(EMBED_MODEL_CD)
