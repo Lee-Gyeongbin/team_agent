@@ -2,10 +2,11 @@ package kr.teamagent.llm.service.impl;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 import org.slf4j.Logger;
@@ -20,6 +21,9 @@ import kr.teamagent.llm.service.LlmVO;
 public class LlmServiceImpl extends EgovAbstractServiceImpl {
 
     private static final Logger logger = LoggerFactory.getLogger(LlmServiceImpl.class);
+
+    /** 모델 접근 권한에서 항상 허용되는 관리자 권한그룹 */
+    private static final String ADMIN_ROLE_ID = "RI000001";
 
     @Autowired
     LlmDAO llmDAO;
@@ -43,6 +47,14 @@ public class LlmServiceImpl extends EgovAbstractServiceImpl {
     @Transactional(rollbackFor = Exception.class)
     public LlmVO saveLlm(LlmVO llmVO) throws Exception {
 
+        // RAG LLMConfig가 MAX_TOKENS·CTXT_WIN을 int()로 읽고 1 이상만 허용하므로 NULL·0이 저장되지 않게 막는다
+        if (llmVO.getCtxtWin() == null || llmVO.getCtxtWin() <= 0) {
+            throw new IllegalArgumentException("컨텍스트 윈도우를 1 이상으로 입력해주세요.");
+        }
+        if (llmVO.getMaxTokens() == null || llmVO.getMaxTokens() <= 0) {
+            throw new IllegalArgumentException("최대 출력 토큰을 1 이상으로 입력해주세요.");
+        }
+
         if (llmVO.getSortOrder() == null) {
             Integer maxSort = llmDAO.selectMaxSortOrder();
             llmVO.setSortOrder(maxSort != null ? maxSort : 1);
@@ -53,20 +65,22 @@ public class LlmServiceImpl extends EgovAbstractServiceImpl {
         llmDAO.insertModelParam(llmVO);
         llmDAO.insertModelLmt(llmVO);
 
+        // 체크한 권한그룹만 Y 로 저장하고 해제된 그룹은 행을 남기지 않는다. 관리자 그룹은 항상 포함한다
         llmDAO.deleteModelAccess(llmVO);
-        if (llmVO.getRoleIdArr() != null && !llmVO.getRoleIdArr().trim().isEmpty()) {
-            String allowedYn = llmVO.getAllowedYn() != null ? llmVO.getAllowedYn() : "Y";
-            List<String> roleIds = Arrays.stream(llmVO.getRoleIdArr().split(","))
+        Set<String> roleIds = new LinkedHashSet<>();
+        roleIds.add(ADMIN_ROLE_ID);
+        if (llmVO.getRoleIdArr() != null) {
+            Arrays.stream(llmVO.getRoleIdArr().split(","))
                     .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .collect(Collectors.toList());
-            for (String roleId : roleIds) {
-                Map<String, Object> accessParam = new HashMap<>();
-                accessParam.put("modelId", llmVO.getModelId());
-                accessParam.put("roleId", roleId);
-                accessParam.put("allowedYn", allowedYn);
-                llmDAO.insertModelAccess(accessParam);
-            }
+                    .filter(id -> !id.isEmpty())
+                    .forEach(roleIds::add);
+        }
+        for (String roleId : roleIds) {
+            Map<String, Object> accessParam = new HashMap<>();
+            accessParam.put("modelId", llmVO.getModelId());
+            accessParam.put("roleId", roleId);
+            accessParam.put("allowedYn", "Y");
+            llmDAO.insertModelAccess(accessParam);
         }
 
         return llmVO;
