@@ -59,6 +59,7 @@ public class ChatbotController extends BaseController {
     public ModelAndView selectModelList(ChatbotVO searchVO)throws Exception {
         HashMap<String, Object> resultMap = new HashMap<>();
 
+        searchVO.setUserId(SessionUtil.getUserId());
         resultMap.put("modelList", chatbotService.selectModelList(searchVO));
         return new ModelAndView("jsonView", resultMap);
     }
