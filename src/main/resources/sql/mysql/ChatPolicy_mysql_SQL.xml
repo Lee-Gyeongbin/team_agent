@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="chatpolicy">
+
+    <resultMap id="banWordMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$BanWordVO" autoMapping="true"/>
+    <resultMap id="policyMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$PolicyVO" autoMapping="true"/>
+    <resultMap id="tokenLmtMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$TokenLmtVO" autoMapping="true"/>
+
+    <parameterMap id="banWordParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$BanWordVO"/>
+    <parameterMap id="policyParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$PolicyVO"/>
+    <parameterMap id="tokenLmtParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$TokenLmtVO"/>
+
+    <select id="selectPolicyList" resultMap="policyMap">
+        /* 콘텐츠 필터 정책 목록 조회 chatpolicy.selectPolicyList */
+        SELECT
+              B.FILTER_CD
+            , A.CODE_NM AS FILTER_NAME
+            , A.DESCRIPTION AS FILTER_DESC
+            , B.APPLY_YN
+            , B.SORT_ORD
+            , B.USE_YN
+            , B.CREATE_DT
+            , B.MODIFY_DT
+        FROM TB_CODE A
+            LEFT JOIN TB_CONTENT_FLTR B ON A.CODE_ID = B.FILTER_CD
+        WHERE 1=1
+            AND A.CODE_GRP_ID = 'CF000001'
+        ORDER BY B.SORT_ORD
+    </select>
+
+    <select id="selectBanWordList" parameterType="String" resultMap="banWordMap">
+        /* 금지어 목록 조회 chatpolicy.selectBanWordList */
+        SELECT
+              A.WORD_ID
+            , A.WORD
+            , A.WORD_TYPE
+            , A.USE_YN
+            , A.CREATE_DT
+        FROM TB_BAN_WORD A
+        WHERE 1=1
+            AND A.WORD_TYPE = #{wordType}
+            AND A.USE_YN = 'Y'
+        ORDER BY A.WORD_ID
+    </select>
+
+    <delete id="deleteAllBanWord">
+        /* 금지어 전체 삭제 chatpolicy.deleteAllBanWord */
+        DELETE FROM TB_BAN_WORD
+    </delete>
+
+    <insert id="insertBanWord" parameterMap="banWordParam">
+        /* 금지어 등록 chatpolicy.insertBanWord */
+        INSERT INTO TB_BAN_WORD (
+            WORD_ID
+            , WORD
+            , WORD_TYPE
+            , USE_YN
+            , CREATE_DT
+        ) VALUES (
+            #{wordId}
+            , #{word, jdbcType=VARCHAR}
+            , #{wordType, jdbcType=VARCHAR}
+            , #{useYn, jdbcType=VARCHAR}
+            , NOW()
+        )
+    </insert>
+
+    <update id="updatePolicyApplyYn" parameterMap="policyParam">
+        /* 콘텐츠 필터 정책 APPLY_YN 수정 chatpolicy.updatePolicyApplyYn */
+        UPDATE TB_CONTENT_FLTR
+        SET APPLY_YN = #{applyYn}
+            , MODIFY_DT = NOW()
+        WHERE FILTER_CD = #{filterCd}
+    </update>
+
+    <select id="selectTokenLmt" resultMap="tokenLmtMap">
+        /* 토큰 제한 설정 조회 chatpolicy.selectTokenLmt */
+        SELECT
+              A.LIMIT_ID
+            , A.MAX_IN_TOKENS
+            , A.MAX_OUT_TOKENS
+            , A.CTXT_WIN
+            , A.DAY_USER_LMT
+            , A.MON_ORG_LMT
+            , A.RATE_LMT_RPM
+            , A.MIN_RESP_LEN
+            , A.RESP_TMO
+            , A.RETRY_CNT
+            , A.STREAM_YN
+            , A.MODIFY_DT
+        FROM TB_TOKEN_LMT A
+        WHERE 1=1
+        ORDER BY A.MODIFY_DT DESC
+        LIMIT 1
+    </select>
+
+    <insert id="insertTokenLmt" parameterMap="tokenLmtParam">
+        /* 토큰 제한 설정 저장 chatpolicy.insertTokenLmt */
+        INSERT INTO TB_TOKEN_LMT (
+              LIMIT_ID
+            , MAX_IN_TOKENS
+            , MAX_OUT_TOKENS
+            , CTXT_WIN
+            , DAY_USER_LMT
+            , MON_ORG_LMT
+            , RATE_LMT_RPM
+            , MIN_RESP_LEN
+            , RESP_TMO
+            , RETRY_CNT
+            , STREAM_YN
+            , MODIFY_DT
+        ) VALUES (
+              #{limitId}
+            , #{maxInTokens, jdbcType=INTEGER}
+            , #{maxOutTokens, jdbcType=INTEGER}
+            , #{ctxtWin, jdbcType=INTEGER}
+            , #{dayUserLmt, jdbcType=INTEGER}
+            , #{monOrgLmt, jdbcType=INTEGER}
+            , #{rateLmtRpm, jdbcType=INTEGER}
+            , #{minRespLen, jdbcType=INTEGER}
+            , #{respTmo, jdbcType=INTEGER}
+            , #{retryCnt, jdbcType=INTEGER}
+            , #{streamYn, jdbcType=VARCHAR}
+            , NOW()
+        )
+        ON DUPLICATE KEY UPDATE
+              MAX_IN_TOKENS = VALUES(MAX_IN_TOKENS)
+            , MAX_OUT_TOKENS = VALUES(MAX_OUT_TOKENS)
+            , CTXT_WIN = VALUES(CTXT_WIN)
+            , DAY_USER_LMT = VALUES(DAY_USER_LMT)
+            , MON_ORG_LMT = VALUES(MON_ORG_LMT)
+            , RATE_LMT_RPM = VALUES(RATE_LMT_RPM)
+            , MIN_RESP_LEN = VALUES(MIN_RESP_LEN)
+            , RESP_TMO = VALUES(RESP_TMO)
+            , RETRY_CNT = VALUES(RETRY_CNT)
+            , STREAM_YN = VALUES(STREAM_YN)
+            , MODIFY_DT = NOW()
+    </insert>
+
+</mapper>
