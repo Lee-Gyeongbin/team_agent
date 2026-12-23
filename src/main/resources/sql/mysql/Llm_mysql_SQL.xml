@@ -28,7 +28,7 @@
             , B.MODIFY_DT                 AS PROVIDER_MODIFY_DT
 
             , C.API_URL
-            , C.API_KEY
+            , CASE WHEN C.API_KEY IS NULL OR C.API_KEY = '' THEN 'N' ELSE 'Y' END AS API_KEY_YN
             , C.TMO_SEC
             , C.RETRY_CNT
             , C.CUST_HEADERS
@@ -134,7 +134,7 @@
         )
         ON DUPLICATE KEY UPDATE
             API_URL = VALUES(API_URL)
-            , API_KEY = VALUES(API_KEY)
+            , API_KEY = IFNULL(VALUES(API_KEY), API_KEY)
             , TMO_SEC = VALUES(TMO_SEC)
             , RETRY_CNT = VALUES(RETRY_CNT)
             , CUST_HEADERS = VALUES(CUST_HEADERS)

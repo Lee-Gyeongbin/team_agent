@@ -34,6 +34,8 @@ public class LlmVO {
     /** TB_LLM_MDL_API */
     private String apiUrl;
     private String apiKey;
+    /** API 키 저장 여부(Y/N). 목록 응답에는 키 값 대신 이 값만 내려간다 */
+    private String apiKeyYn;
     private Integer tmoSec;
     private Integer retryCnt;
     private String custHeaders;
