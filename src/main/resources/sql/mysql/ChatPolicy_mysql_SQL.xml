@@ -77,16 +77,8 @@
         /* 토큰 제한 설정 조회 chatpolicy.selectTokenLmt */
         SELECT
               A.LIMIT_ID
-            , A.MAX_IN_TOKENS
-            , A.MAX_OUT_TOKENS
-            , A.CTXT_WIN
             , A.DAY_USER_LMT
             , A.MON_ORG_LMT
-            , A.RATE_LMT_RPM
-            , A.MIN_RESP_LEN
-            , A.RESP_TMO
-            , A.RETRY_CNT
-            , A.STREAM_YN
             , A.MODIFY_DT
         FROM TB_TOKEN_LMT A
         WHERE 1=1
@@ -98,42 +90,18 @@
         /* 토큰 제한 설정 저장 chatpolicy.insertTokenLmt */
         INSERT INTO TB_TOKEN_LMT (
               LIMIT_ID
-            , MAX_IN_TOKENS
-            , MAX_OUT_TOKENS
-            , CTXT_WIN
             , DAY_USER_LMT
             , MON_ORG_LMT
-            , RATE_LMT_RPM
-            , MIN_RESP_LEN
-            , RESP_TMO
-            , RETRY_CNT
-            , STREAM_YN
             , MODIFY_DT
         ) VALUES (
               #{limitId}
-            , #{maxInTokens, jdbcType=INTEGER}
-            , #{maxOutTokens, jdbcType=INTEGER}
-            , #{ctxtWin, jdbcType=INTEGER}
             , #{dayUserLmt, jdbcType=INTEGER}
             , #{monOrgLmt, jdbcType=INTEGER}
-            , #{rateLmtRpm, jdbcType=INTEGER}
-            , #{minRespLen, jdbcType=INTEGER}
-            , #{respTmo, jdbcType=INTEGER}
-            , #{retryCnt, jdbcType=INTEGER}
-            , #{streamYn, jdbcType=VARCHAR}
             , NOW()
         )
         ON DUPLICATE KEY UPDATE
-              MAX_IN_TOKENS = VALUES(MAX_IN_TOKENS)
-            , MAX_OUT_TOKENS = VALUES(MAX_OUT_TOKENS)
-            , CTXT_WIN = VALUES(CTXT_WIN)
-            , DAY_USER_LMT = VALUES(DAY_USER_LMT)
+              DAY_USER_LMT = VALUES(DAY_USER_LMT)
             , MON_ORG_LMT = VALUES(MON_ORG_LMT)
-            , RATE_LMT_RPM = VALUES(RATE_LMT_RPM)
-            , MIN_RESP_LEN = VALUES(MIN_RESP_LEN)
-            , RESP_TMO = VALUES(RESP_TMO)
-            , RETRY_CNT = VALUES(RETRY_CNT)
-            , STREAM_YN = VALUES(STREAM_YN)
             , MODIFY_DT = NOW()
     </insert>
 
