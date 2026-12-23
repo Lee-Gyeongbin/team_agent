@@ -155,7 +155,7 @@ public class LlmServiceImpl extends EgovAbstractServiceImpl {
         void run() throws Exception;
     }
 
-    /** DB 작업 묶음 — 예외가 나면 롤백 (@Transactional 이 동작하지 않는 프로젝트라 transactionTemplate 사용) */
+    /** DB 작업 묶음 — 예외가 나면 롤백 */
     private void inTransaction(TxWork work) {
         transactionTemplate.execute((status) -> {
             try {
