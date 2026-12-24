@@ -69,69 +69,6 @@ public class PromptDAO extends EgovComAbstractDAO {
     }
 
     /**
-     * 콘텐츠 필터 정책 목록 조회
-     * @return
-     * @throws Exception
-     */
-    public List<PromptVO.PolicyVO> selectPolicyList() throws Exception {
-        return selectList("prompt.selectPolicyList");
-    }
-
-    /**
-     * 금지어 목록 조회
-     * @param wordType I(입력) / O(출력)
-     * @return
-     * @throws Exception
-     */
-    public List<PromptVO.BanWordVO> selectBanWordList(String wordType) throws Exception {
-        return selectList("prompt.selectBanWordList", wordType);
-    }
-
-    /**
-     * 금지어 전체 삭제
-     * @throws Exception
-     */
-    public void deleteAllBanWord() throws Exception {
-        delete("prompt.deleteAllBanWord");
-    }
-
-    /**
-     * 금지어 등록
-     * @param vo BanWordVO
-     * @throws Exception
-     */
-    public void insertBanWord(PromptVO.BanWordVO vo) throws Exception {
-        insert("prompt.insertBanWord", vo);
-    }
-
-    /**
-     * 콘텐츠 필터 정책 APPLY_YN 수정
-     * @param vo PolicyVO (filterCd, applyYn)
-     * @throws Exception
-     */
-    public void updatePolicyApplyYn(PromptVO.PolicyVO vo) throws Exception {
-        update("prompt.updatePolicyApplyYn", vo);
-    }
-
-    /**
-     * 토큰 제한 설정 조회 (최신 1건)
-     * @return TokenLmtVO
-     * @throws Exception
-     */
-    public PromptVO.TokenLmtVO selectTokenLmt() throws Exception {
-        return selectOne("prompt.selectTokenLmt");
-    }
-
-    /**
-     * 토큰 제한 설정 저장 (ON DUPLICATE KEY UPDATE)
-     * @param vo TokenLmtVO
-     * @throws Exception
-     */
-    public void insertTokenLmt(PromptVO.TokenLmtVO vo) throws Exception {
-        insert("prompt.insertTokenLmt", vo);
-    }
-
-    /**
      * 에이전트 매핑 프롬프트 본문 조회 (TB_PROMPT_APPLY_AGT JOIN)
      * @param agentId 에이전트 ID
      * @return CONTENT

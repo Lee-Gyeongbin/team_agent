@@ -49,9 +49,13 @@ public class LlmController extends BaseController {
     @RequestMapping(value = "/save.do", method = RequestMethod.POST)
     @ResponseBody
     public ModelAndView save(@RequestBody LlmVO llmVO) throws Exception {
-        HashMap<String, Object> resultMap = new HashMap<>();
-        resultMap.put("data", llmService.saveLlm(llmVO));
-        return new ModelAndView("jsonView", resultMap);
+        try {
+            HashMap<String, Object> resultMap = new HashMap<>();
+            resultMap.put("data", llmService.saveLlm(llmVO));
+            return new ModelAndView("jsonView", resultMap);
+        } catch (IllegalArgumentException e) {
+            return makeFailJsonData(e.getMessage());
+        }
     }
 
     /**

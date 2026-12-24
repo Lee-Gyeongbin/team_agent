@@ -141,4 +141,9 @@ public class LoginDAO extends EgovComAbstractDAO {
     public String pwCnt(UserVO userVO) throws Exception {
     	return selectOne("login.pwCnt", userVO);
     }
+
+	// 이메일 중복 건수 조회
+	public int countUserByEmail(UserVO vo) throws Exception {
+		return selectOne("login.countUserByEmail", vo);
+	}
 }

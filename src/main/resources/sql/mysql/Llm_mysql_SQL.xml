@@ -28,7 +28,7 @@
             , B.MODIFY_DT                 AS PROVIDER_MODIFY_DT
 
             , C.API_URL
-            , C.API_KEY
+            , CASE WHEN C.API_KEY IS NULL OR C.API_KEY = '' THEN 'N' ELSE 'Y' END AS API_KEY_YN
             , C.TMO_SEC
             , C.RETRY_CNT
             , C.CUST_HEADERS
@@ -49,7 +49,6 @@
             , E.DAY_COST_LMT
 
             , F.ROLE_ID_ARR
-            , F.ALLOWED_YN
 
         FROM TB_LLM_MDL A
         LEFT JOIN TB_LLM_PROVIDER B
@@ -63,10 +62,9 @@
         LEFT JOIN (
 		    SELECT
 		        MODEL_ID
-		        , ALLOWED_YN
 		        , GROUP_CONCAT(DISTINCT ROLE_ID ORDER BY ROLE_ID SEPARATOR ',') AS ROLE_ID_ARR
 		    FROM TB_LLM_MDL_ACCESS
-		    GROUP BY MODEL_ID, ALLOWED_YN 
+		    GROUP BY MODEL_ID
 		) F ON F.MODEL_ID = A.MODEL_ID
         WHERE 1=1
         ORDER BY
@@ -136,7 +134,7 @@
         )
         ON DUPLICATE KEY UPDATE
             API_URL = VALUES(API_URL)
-            , API_KEY = VALUES(API_KEY)
+            , API_KEY = IFNULL(VALUES(API_KEY), API_KEY)
             , TMO_SEC = VALUES(TMO_SEC)
             , RETRY_CNT = VALUES(RETRY_CNT)
             , CUST_HEADERS = VALUES(CUST_HEADERS)

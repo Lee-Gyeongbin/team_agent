@@ -78,6 +78,8 @@ public class IdeaVO extends CommonVO {
         /** 작성자 프로필 사진 조회용 presigned URL (없으면 "") */
         private String profileImgUrl;
         private String createDt;
+        /** 수정일시 — 수정한 적 없으면 null (등록 시에는 채우지 않는다) */
+        private String modifyDt;
         private String modifyId;
         private int depth;
         private int sortOrd;

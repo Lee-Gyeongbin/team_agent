@@ -40,16 +40,6 @@ public class UserManageDAO extends EgovComAbstractDAO {
     }
 
     /**
-     * 사용자 이메일 중복 여부 조회 (생성 시 사용)
-     * @param userManageVO email
-     * @return 중복 건수
-     */
-    public int countUserByEmail(UserManageVO userManageVO) throws Exception {
-        Integer cnt = (Integer) selectOne("userManage.countUserByEmail", userManageVO);
-        return cnt != null ? cnt : 0;
-    }
-
-    /**
      * 수정 시 이메일 중복 여부 조회
      * @param userManageVO userId, email
      * @return 중복 여부

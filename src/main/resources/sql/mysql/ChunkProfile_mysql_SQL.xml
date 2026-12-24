@@ -17,7 +17,6 @@
                 WHERE USE_YN = 'Y' AND URL_ID IS NULL AND CHUNK_PROF_ID IS NULL) AS UNASSIGNED_DOC_CNT
             , (SELECT COUNT(*) FROM TB_DOC_FILE
                 WHERE USE_YN = 'Y' AND URL_ID IS NULL AND PROF_ASSIGN_TP = 'MANUAL') AS MANUAL_DOC_CNT
-            , (SELECT COUNT(*) FROM TB_DS WHERE CHUNK_PROF_USE_YN = 'N') AS LEGACY_DS_CNT
             , (SELECT DATE_FORMAT(MAX(MODIFY_DT), '%Y-%m-%d') FROM TB_CHUNK_PROF) AS LAST_MODIFY_DT
             , (SELECT IFNULL(U.USER_NM, P.MODIFY_USER_ID)
                  FROM TB_CHUNK_PROF P
@@ -201,8 +200,7 @@
 
     <select id="selectReindexDatasetList" parameterType="java.util.Map"
             resultType="kr.teamagent.chunkprofile.service.ChunkProfileVO$ReindexDatasetVO">
-        /* 재색인 대상 데이터셋 chunkprofile.selectReindexDatasetList
-           프로파일 방식('Y') 데이터셋만 — 'N' 데이터셋은 데이터셋 자체 청킹 설정을 쓰므로 영향이 없다 */
+        /* 재색인 대상 데이터셋 chunkprofile.selectReindexDatasetList */
         SELECT
             DS.DATASET_ID
             , DS.DS_NM
@@ -214,7 +212,6 @@
             ON F.DOC_FILE_ID = DD.DOC_FILE_ID
            AND F.USE_YN = 'Y'
         WHERE DS.USE_YN = 'Y'
-          AND DS.CHUNK_PROF_USE_YN = 'Y'
           AND <include refid="reindexDocCond"/>
         GROUP BY DS.DATASET_ID, DS.DS_NM
         ORDER BY DS.DATASET_ID
@@ -286,7 +283,7 @@
     </select>
 
     <select id="selectDocProfDatasetIdList" parameterType="string" resultType="string">
-        /* 문서가 들어 있는 프로파일 방식 데이터셋 chunkprofile.selectDocProfDatasetIdList
+        /* 문서가 들어 있는 데이터셋 chunkprofile.selectDocProfDatasetIdList
            배정이 바뀌면 이 데이터셋들에서 그 문서를 다시 구축해야 한다 */
         SELECT DISTINCT DD.DATASET_ID
         FROM TB_DS_DOC DD
@@ -294,7 +291,6 @@
             ON DS.DATASET_ID = DD.DATASET_ID
         WHERE DD.DOC_FILE_ID = #{docFileId}
           AND DS.USE_YN = 'Y'
-          AND DS.CHUNK_PROF_USE_YN = 'Y'
         ORDER BY DD.DATASET_ID
     </select>
 

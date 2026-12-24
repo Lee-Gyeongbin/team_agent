@@ -295,6 +295,16 @@ public class ChatbotServiceImpl extends EgovAbstractServiceImpl{
      */
     public void streamAiResponseWebSocket(WebSocketSession session, String query, String threadId, String userId, String svcTy, String modelId, String refId, String agentId, List<Long> attachmentFileIds, ChatbotWebSocketHandler.ChatbotStreamingCallback callback) throws Exception {
 
+        if (!CommonUtil.isEmpty(modelId)) {
+            Map<String, Object> accessParam = new HashMap<>();
+            accessParam.put("userId", userId);
+            accessParam.put("modelId", modelId);
+            if (chatbotDAO.selectModelAccessCnt(accessParam) == 0) {
+                callback.onError("사용 권한이 없는 모델입니다.");
+                return;
+            }
+        }
+
         ChatbotVO.AgtSubCfgVO agentSubCfg = agentSupport.getAgentSubCfg(agentId);
         if (agentSupport.isActiveSubCfg(agentSubCfg, ChatbotAgentSupport.CURATION_SUB_TY)) {
             newsCurationAgentService.deliverNewsRecommendationViaWebSocket(query, threadId, userId, svcTy, modelId, refId, agentId,

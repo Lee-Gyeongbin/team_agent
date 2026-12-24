@@ -45,6 +45,13 @@ public class RepositoryDAO extends EgovComAbstractDAO {
     }
 
     /**
+     * 파일에 연결된 데이터셋 ID 목록 조회
+     */
+    public List<String> selectDocDatasetIdList(RepositoryVO searchVO) throws Exception {
+        return selectList("repository.selectDocDatasetIdList", searchVO);
+    }
+
+    /**
      * 파일 사용 여부 변경
      */
     public int updateDocFilePoolUseYn(RepositoryVO searchVO) throws Exception {

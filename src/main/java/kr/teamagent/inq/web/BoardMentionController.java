@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import kr.teamagent.common.permission.RequirePermission;
-import kr.teamagent.inq.service.impl.BoardMentionService;
+import kr.teamagent.common.system.service.impl.BoardMentionService;
 import kr.teamagent.inq.service.impl.InqServiceImpl;
 
 @RestController

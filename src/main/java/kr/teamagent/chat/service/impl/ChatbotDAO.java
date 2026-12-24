@@ -1,6 +1,7 @@
 package kr.teamagent.chat.service.impl;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Repository;
 
@@ -62,6 +63,17 @@ public class ChatbotDAO extends EgovComAbstractDAO {
      */
     public List<ChatbotVO> selectModelList(ChatbotVO searchVO) throws Exception {
         return selectList("ai.chatbot.selectModelList", searchVO);
+    }
+
+    /**
+     * 사용자의 모델 사용 가능 여부 조회 (권한그룹 허용 건수)
+     * @param param userId, modelId
+     * @return
+     * @throws Exception
+     */
+    public int selectModelAccessCnt(Map<String, Object> param) throws Exception {
+        Integer cnt = selectOne("ai.chatbot.selectModelAccessCnt", param);
+        return cnt != null ? cnt.intValue() : 0;
     }
 
     /**

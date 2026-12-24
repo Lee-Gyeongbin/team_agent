@@ -71,8 +71,6 @@ public class ChunkProfileVO {
         /** 아직 판정 안 된 문서 (CHUNK_PROF_ID IS NULL) */
         private Integer unassignedDocCnt;
         private Integer manualDocCnt;
-        /** 아직 프로파일 방식으로 전환되지 않은 데이터셋 (CHUNK_PROF_USE_YN = 'N') */
-        private Integer legacyDsCnt;
         private String lastModifyDt;
         private String lastModifyUserNm;
     }
