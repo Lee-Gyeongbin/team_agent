@@ -169,7 +169,7 @@ public class LlmServiceImpl extends EgovAbstractServiceImpl {
         });
     }
 
-    /** API 키를 AES-256-GCM 으로 암호화한다. 키는 서버 비밀 설정(Globals.llm.apiKey.secret, Base64 32바이트)에서 읽는다 */
+    /** API 키를 AES-256-GCM 으로 암호화한다. */
     private String encryptApiKey(String plain) throws Exception {
         String secret = PropertyUtil.getProperty("Globals.llm.apiKey.secret");
         if (secret == null || secret.isEmpty()) {
