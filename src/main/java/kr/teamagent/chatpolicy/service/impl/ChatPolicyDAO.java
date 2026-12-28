@@ -65,6 +65,35 @@ public class ChatPolicyDAO extends EgovComAbstractDAO {
     }
 
     /**
+     * 사용자 일일 채팅 요청 수 조회
+     * @param userId 사용자 ID
+     * @return 오늘 요청 수
+     * @throws Exception
+     */
+    public int selectDayUserReqCnt(String userId) throws Exception {
+        return selectOne("chatpolicy.selectDayUserReqCnt", userId);
+    }
+
+    /**
+     * 조직 월간 채팅 토큰 합계 조회
+     * @return 이번 달 토큰 합계
+     * @throws Exception
+     */
+    public long selectMonOrgTokenSum() throws Exception {
+        return selectOne("chatpolicy.selectMonOrgTokenSum");
+    }
+
+    /**
+     * 모델 한도와 오늘·최근 60초 사용량 조회 (한도 행이 없으면 null)
+     * @param modelId 모델 ID
+     * @return ModelLmtVO
+     * @throws Exception
+     */
+    public ChatPolicyVO.ModelLmtVO selectModelLmt(String modelId) throws Exception {
+        return selectOne("chatpolicy.selectModelLmt", modelId);
+    }
+
+    /**
      * 토큰 제한 설정 저장 (ON DUPLICATE KEY UPDATE)
      * @param vo TokenLmtVO
      * @throws Exception
