@@ -257,6 +257,7 @@ public class ChatbotAgentSupport {
                         if (CommonUtil.isNotEmpty(answer)) {
                             String result = answer.trim();
                             logger.info("AI {} 생성 완료", purpose);
+                            // 보조 호출 토큰은 기록하지 않는다.
                             apiCallLogService.insertSilently(null, refLogId, apiUrl, "-", purpose, jsonBody,
                                     0, 0, summaryRespMs, "Y", null, null);
                             return result;

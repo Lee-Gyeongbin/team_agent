@@ -103,7 +103,30 @@ public class ChatbotController extends BaseController {
     public ModelAndView createChatRoom(@RequestBody ChatbotVO searchVO) throws Exception {
         HashMap<String, Object> resultMap = new HashMap<>();
         searchVO.setUserId(SessionUtil.getUserId());
-        resultMap.put("data", chatbotService.createChatRoom(searchVO));
+        try {
+            resultMap.put("data", chatbotService.createChatRoom(searchVO));
+        } catch (IllegalArgumentException e) {
+            resultMap.put("successYn", false);
+            resultMap.put("returnMsg", e.getMessage());
+        }
+        return new ModelAndView("jsonView", resultMap);
+    }
+
+    /**
+     * CHAT 전송 전 모델 사용 권한·사용 한도(사용자·조직·모델)·입력 필터(개인정보·금지어) 검사
+     * @param searchVO content, modelId
+     * @return successYn(false면 returnMsg 안내)
+     * @throws Exception
+     */
+    @RequestMapping(value="/ai/chatbot/checkInput.do")
+    @ResponseBody
+    public ModelAndView checkInput(@RequestBody ChatbotVO searchVO) throws Exception {
+        HashMap<String, Object> resultMap = new HashMap<>();
+        String blockMsg = chatbotService.selectSendBlockMsg(SessionUtil.getUserId(), searchVO.getContent(), searchVO.getModelId());
+        resultMap.put("successYn", blockMsg == null);
+        if (blockMsg != null) {
+            resultMap.put("returnMsg", blockMsg);
+        }
         return new ModelAndView("jsonView", resultMap);
     }
 
