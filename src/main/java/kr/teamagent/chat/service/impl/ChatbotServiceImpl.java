@@ -37,6 +37,7 @@ import kr.teamagent.chat.service.impl.agent.ResearcherAgentService;
 import kr.teamagent.chat.service.impl.agent.RiskDiagnosisAgentService;
 import kr.teamagent.chat.service.impl.agent.SurveyAgentService;
 import kr.teamagent.chat.service.impl.agent.TranslationAgentService;
+import kr.teamagent.chatpolicy.service.impl.ChatPolicyServiceImpl;
 import kr.teamagent.common.apilog.service.impl.ApiCallLogServiceImpl;
 import kr.teamagent.common.system.service.impl.FileServiceImpl;
 import kr.teamagent.common.util.service.FileVO;
@@ -117,6 +118,9 @@ public class ChatbotServiceImpl extends EgovAbstractServiceImpl{
 
     @Autowired
     ChatbotDAO chatbotDAO;
+
+    @Autowired
+    ChatPolicyServiceImpl chatPolicyService;
 
     @Autowired
     ChatbotStatDAO chatbotStatDAO;
@@ -295,14 +299,10 @@ public class ChatbotServiceImpl extends EgovAbstractServiceImpl{
      */
     public void streamAiResponseWebSocket(WebSocketSession session, String query, String threadId, String userId, String svcTy, String modelId, String refId, String agentId, List<Long> attachmentFileIds, ChatbotWebSocketHandler.ChatbotStreamingCallback callback) throws Exception {
 
-        if (!CommonUtil.isEmpty(modelId)) {
-            Map<String, Object> accessParam = new HashMap<>();
-            accessParam.put("userId", userId);
-            accessParam.put("modelId", modelId);
-            if (chatbotDAO.selectModelAccessCnt(accessParam) == 0) {
-                callback.onError("사용 권한이 없는 모델입니다.");
-                return;
-            }
+        String blockMsg = selectSendBlockMsg(userId, query, modelId);
+        if (blockMsg != null) {
+            callback.onError(blockMsg);
+            return;
         }
 
         ChatbotVO.AgtSubCfgVO agentSubCfg = agentSupport.getAgentSubCfg(agentId);
@@ -453,12 +453,35 @@ public class ChatbotServiceImpl extends EgovAbstractServiceImpl{
     }
 
     /**
+     * 채팅 전송 차단 사유 조회: 모델 사용 권한(허용·사용 여부), 사용 한도, 입력 필터 순으로 검사해 안내 문구를 돌려주고 통과하면 null
+     * @param userId 사용자 ID
+     * @param text 사용자 입력
+     * @param modelId 모델 ID (비어 있으면 모델 검사는 건너뜀)
+     * @throws Exception
+     */
+    public String selectSendBlockMsg(String userId, String text, String modelId) throws Exception {
+        if (!CommonUtil.isEmpty(modelId)) {
+            Map<String, Object> accessParam = new HashMap<>();
+            accessParam.put("userId", userId);
+            accessParam.put("modelId", modelId);
+            if (chatbotDAO.selectModelAccessCnt(accessParam) == 0) {
+                return "사용 권한이 없는 모델입니다.";
+            }
+        }
+        return chatPolicyService.selectSendBlockMsg(userId, text, modelId);
+    }
+
+    /**
      * CHAT 대화방 등록
      * @param chatbotVO
      * @return
      * @throws Exception
      */
     public ChatbotVO createChatRoom(ChatbotVO chatbotVO) throws Exception {
+        String blockMsg = selectSendBlockMsg(SessionUtil.getUserId(), chatbotVO.getContent(), chatbotVO.getModelId());
+        if (blockMsg != null) {
+            throw new IllegalArgumentException(blockMsg);
+        }
         chatbotVO.setRoomTitle(generateSummaryTitle(chatbotVO.getContent(), null, null));
         int result = chatbotDAO.insertChatRoom(chatbotVO);
         return result > 0 ? chatbotVO : null;

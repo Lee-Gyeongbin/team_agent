@@ -1,5 +1,6 @@
 package kr.teamagent.chatpolicy.service;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import lombok.Getter;
@@ -49,6 +50,20 @@ public class ChatPolicyVO {
         private Integer dayUserLmt;
         private Integer monOrgLmt;
         private String modifyDt;
+    }
+
+    /** TB_LLM_MDL_LMT 한도 + 모델 사용량 집계 (TB_API_CALL_LOG) */
+    @Getter
+    @Setter
+    public static class ModelLmtVO {
+        private Integer dayReqLmt;
+        private Integer rpmLimit;
+        private Integer tpmLimit;
+        private BigDecimal dayCostLmt;
+        private int dayReqCnt;
+        private BigDecimal dayCost;
+        private int minReqCnt;
+        private long minTokens;
     }
 
 }

@@ -6,6 +6,8 @@
     <resultMap id="policyMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$PolicyVO" autoMapping="true"/>
     <resultMap id="tokenLmtMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$TokenLmtVO" autoMapping="true"/>
 
+    <resultMap id="modelLmtMap" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$ModelLmtVO" autoMapping="true"/>
+
     <parameterMap id="banWordParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$BanWordVO"/>
     <parameterMap id="policyParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$PolicyVO"/>
     <parameterMap id="tokenLmtParam" type="kr.teamagent.chatpolicy.service.ChatPolicyVO$TokenLmtVO"/>
@@ -84,6 +86,50 @@
         WHERE 1=1
         ORDER BY A.MODIFY_DT DESC
         LIMIT 1
+    </select>
+
+    <select id="selectDayUserReqCnt" parameterType="String" resultType="int">
+        /* 사용자 일일 채팅 요청 수 조회 chatpolicy.selectDayUserReqCnt */
+        SELECT COUNT(*)
+        FROM TB_API_CALL_LOG
+        WHERE CALL_TYPE = 'CHAT'
+            AND CREATE_USER_ID = #{userId}
+            AND CREATE_DT >= CURDATE()
+    </select>
+
+    <select id="selectMonOrgTokenSum" resultType="long">
+        /* 조직 월간 채팅 토큰 합계 조회 chatpolicy.selectMonOrgTokenSum */
+        SELECT IFNULL(SUM(IFNULL(IN_TOKENS, 0) + IFNULL(OUT_TOKENS, 0)), 0)
+        FROM TB_API_CALL_LOG
+        WHERE CALL_TYPE = 'CHAT'
+            AND CREATE_DT >= DATE_FORMAT(NOW(), '%Y-%m-01')
+    </select>
+
+    <select id="selectModelLmt" parameterType="String" resultMap="modelLmtMap">
+        /* 모델 한도 및 사용량 조회 chatpolicy.selectModelLmt */
+        SELECT
+              L.DAY_REQ_LMT
+            , L.RPM_LIMIT
+            , L.TPM_LIMIT
+            , L.DAY_COST_LMT
+            , IFNULL(U.DAY_REQ_CNT, 0) AS DAY_REQ_CNT
+            , (IFNULL(U.DAY_IN_TOKENS, 0) * IFNULL(M.INPUT_COST, 0) + IFNULL(U.DAY_OUT_TOKENS, 0) * IFNULL(M.OUTPUT_COST, 0)) / 1000000 AS DAY_COST
+            , IFNULL(U.MIN_REQ_CNT, 0) AS MIN_REQ_CNT
+            , IFNULL(U.MIN_TOKENS, 0) AS MIN_TOKENS
+        FROM TB_LLM_MDL_LMT L
+            JOIN TB_LLM_MDL M ON M.MODEL_ID = L.MODEL_ID
+            LEFT JOIN (
+                SELECT
+                      COUNT(*) AS DAY_REQ_CNT
+                    , SUM(IFNULL(IN_TOKENS, 0)) AS DAY_IN_TOKENS
+                    , SUM(IFNULL(OUT_TOKENS, 0)) AS DAY_OUT_TOKENS
+                    , SUM(CASE WHEN CREATE_DT >= NOW() - INTERVAL 60 SECOND THEN 1 ELSE 0 END) AS MIN_REQ_CNT
+                    , SUM(CASE WHEN CREATE_DT >= NOW() - INTERVAL 60 SECOND THEN IFNULL(IN_TOKENS, 0) + IFNULL(OUT_TOKENS, 0) ELSE 0 END) AS MIN_TOKENS
+                FROM TB_API_CALL_LOG
+                WHERE MODEL_ID = #{modelId}
+                    AND CREATE_DT >= CURDATE()
+            ) U ON 1 = 1
+        WHERE L.MODEL_ID = #{modelId}
     </select>
 
     <insert id="insertTokenLmt" parameterMap="tokenLmtParam">
