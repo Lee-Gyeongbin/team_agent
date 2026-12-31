@@ -146,9 +146,10 @@
             SELECT
                 DATE_FORMAT(A.CREATE_DT, '%Y-%m-01') AS YM
                 , SUM(IFNULL(A.IN_TOKENS, 0) + IFNULL(A.OUT_TOKENS, 0)) AS TOKEN_USAGE
-            FROM TB_CHAT_LOG A
+            FROM TB_API_CALL_LOG A
                 CROSS JOIN BASE_DT B
-            WHERE A.CREATE_DT <![CDATA[>=]]> DATE_FORMAT(DATE_SUB(B.DT, INTERVAL 3 MONTH), '%Y-%m-01')
+            WHERE A.CALL_TYPE = 'CHAT'
+                AND A.CREATE_DT <![CDATA[>=]]> DATE_FORMAT(DATE_SUB(B.DT, INTERVAL 3 MONTH), '%Y-%m-01')
                 AND A.CREATE_DT <![CDATA[<]]> DATE_FORMAT(DATE_ADD(B.DT, INTERVAL 1 MONTH), '%Y-%m-01')
             GROUP BY DATE_FORMAT(A.CREATE_DT, '%Y-%m-01')
         )
